@@ -272,10 +272,18 @@ def run_copilot_turn(
     transactions = user_data.get("transactions", [])
     anomalies = user_data.get("anomalies", [])
     forecast_data = user_data.get("forecast_data", {})
+    user_id = user_data.get("user_id")
+    supabase_client = user_data.get("supabase")
 
-    # Build RAG Context
+    # Build RAG Context (Deterministic Telemetry + Hybrid pgvector / Keyword Retrieval)
     rag_context = build_financial_context(transactions, anomalies, forecast_data)
-    relevant_txs = retrieve_relevant_transactions(transactions, user_message, top_k=6)
+    relevant_txs = retrieve_relevant_transactions(
+        transactions, 
+        user_message, 
+        top_k=6, 
+        user_id=user_id, 
+        supabase_client=supabase_client
+    )
 
     relevant_txs_str = ""
     if relevant_txs:

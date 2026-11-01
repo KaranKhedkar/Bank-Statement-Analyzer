@@ -58,16 +58,21 @@ def choose_model(monthly_df: pd.DataFrame) -> str:
 
 # ── Step 3a: Prophet forecast ─────────────────────────────────────────────────
 def forecast_prophet(monthly_df: pd.DataFrame, model_type: str) -> list[dict]:
-    prophet_df = monthly_df.rename(columns={"month": "ds", "amount": "y"})
-    yearly_seasonality = (model_type == "prophet_full")
+    prophet_df = monthly_df.rename(columns={"month": "ds", "amount": "y"}).copy()
+    yearly_seasonality = 2 if model_type == "prophet_full" else False
+
+    # Variance stabilization: use log1p when historical volume exhibits wide dynamic range
+    use_log = float(prophet_df["y"].max()) > 5000 and len(prophet_df) >= 6
+    if use_log:
+        prophet_df["y"] = np.log1p(prophet_df["y"])
 
     model = Prophet(
         yearly_seasonality=yearly_seasonality,
         weekly_seasonality=False,
         daily_seasonality=False,
-        seasonality_mode="multiplicative",
+        seasonality_mode="additive" if use_log else "multiplicative",
         interval_width=0.80,         # 80% confidence band (Lower/Upper bounds)
-        changepoint_prior_scale=0.1, 
+        changepoint_prior_scale=0.01, # Regularized trend prior to avoid overfitting single-month spikes
     )
     model.fit(prophet_df)
 
@@ -79,16 +84,24 @@ def forecast_prophet(monthly_df: pd.DataFrame, model_type: str) -> list[dict]:
     today = pd.Timestamp.today().normalize()
     future_rows = forecast[forecast["ds"] > today].head(6)
 
-    return [
-        {
+    results = []
+    for _, row in future_rows.iterrows():
+        yhat = float(row["yhat"])
+        y_low = float(row["yhat_lower"])
+        y_up = float(row["yhat_upper"])
+        if use_log:
+            yhat = float(np.expm1(yhat))
+            y_low = float(np.expm1(y_low))
+            y_up = float(np.expm1(y_up))
+
+        results.append({
             "month": row["ds"].strftime("%Y-%m-%d"),
-            "predicted_amount": round(max(float(row["yhat"]), 0), 2),
-            "lower_bound":      round(max(float(row["yhat_lower"]), 0), 2),
-            "upper_bound":      round(max(float(row["yhat_upper"]), 0), 2),
+            "predicted_amount": round(max(yhat, 0.0), 2),
+            "lower_bound":      round(max(y_low, 0.0), 2),
+            "upper_bound":      round(max(y_up, 0.0), 2),
             "model": model_type,
-        }
-        for _, row in future_rows.iterrows()
-    ]
+        })
+    return results
 
 # ── Step 3b: Weighted average forecast ───────────────────────────────────────
 def forecast_weighted_avg(monthly_df: pd.DataFrame) -> list[dict]:

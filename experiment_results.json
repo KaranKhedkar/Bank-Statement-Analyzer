@@ -1,0 +1,328 @@
+{
+  "evaluation_info": {
+    "dataset_file": "dataset/labeled_transactions_from_sbi.csv",
+    "total_transactions": 981,
+    "taxonomy_size": 17,
+    "active_classes_in_statement": 12,
+    "cosine_threshold": 0.45,
+    "margin_threshold": 0.02,
+    "evaluation_type": "In-Sample / Development Statement Supervised Audit"
+  },
+  "layer_wise_breakdown": {
+    "layer1_rules": {
+      "description": "Deterministic regex and brand rules",
+      "matched_count": 675,
+      "coverage_pct": 68.81,
+      "correct_count": 648,
+      "accuracy": 0.96
+    },
+    "layer2_semantic": {
+      "description": "FastEmbed all-MiniLM-L6-v2 prototype matching (tau=0.45)",
+      "resolved_count": 301,
+      "coverage_of_remainder_pct": 98.37,
+      "coverage_of_total_pct": 30.68,
+      "correct_count": 275,
+      "accuracy": 0.9136
+    },
+    "layer3_fallback": {
+      "description": "Unresolved by L1/L2; retained offline as Uncategorized (LLM disabled)",
+      "unresolved_count": 5,
+      "pct_of_total": 0.51,
+      "correct_count": 5,
+      "accuracy": 1.0
+    }
+  },
+  "summary_metrics": {
+    "local_active_pipeline": {
+      "description": "Predictions actively assigned by Layer 1 (Rules) or Layer 2 (Embeddings)",
+      "total_resolved": 976,
+      "coverage_pct": 99.49,
+      "correct_count": 923,
+      "accuracy": 0.9457
+    },
+    "final_end_to_end_pipeline": {
+      "description": "Complete pipeline output across all 981 transactions including offline fallbacks",
+      "total_transactions": 981,
+      "total_correct": 928,
+      "overall_accuracy": 0.946,
+      "macro_f1": 0.925,
+      "weighted_f1": 0.9471,
+      "confusion_matrix_diagonal_sum": 928
+    }
+  },
+  "audit_and_limitations": {
+    "discrepancy_resolution": "Layer 1 correct (648) + Layer 2 correct (275) = 923. The remaining 5 correct predictions (928 - 923 = 5) stem from 5 transactions unresolved by L1 and L2 that defaulted to Uncategorized in offline mode, matching ground truth Uncategorized.",
+    "p2p_uncertainty_audit": {
+      "total_p2p_ground_truth": 433,
+      "verified_phone_number_vpa": 156,
+      "verified_phone_number_vpa_pct": 36.03,
+      "name_only_or_handle_vpa": 277,
+      "name_only_or_handle_vpa_pct": 63.97,
+      "audit_note": "277 P2P transactions rely on person names or alphanumeric handles without verified 10-digit phone numbers. While recurring counterparties suggest informal personal transfers, single-instance personal-name transactions in India may represent informal commerce (street vendors, chai, tiffin). These 277 labels carry inherent real-world ambiguity."
+    },
+    "data_leakage_and_generalization_disclosure": {
+      "prototype_memorization_leakage": "None (0 personal names, 0 account numbers, 0 specific VPA handles in prototypes).",
+      "dataset_split_limitation": "The statement PDFs evaluated were inspected during pipeline rule formulation and threshold calibration. Therefore, this benchmark represents an in-sample / development evaluation rather than an independent held-out test evaluation. True out-of-distribution generalization requires evaluation on unseen bank statements."
+    }
+  },
+  "per_category_metrics": {
+    "Education": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 7
+    },
+    "Entertainment": {
+      "precision": 0.75,
+      "recall": 1.0,
+      "f1_score": 0.8571,
+      "support": 3
+    },
+    "Finance & Investment": {
+      "precision": 0.4762,
+      "recall": 1.0,
+      "f1_score": 0.6452,
+      "support": 10
+    },
+    "Food & Dining": {
+      "precision": 0.9924,
+      "recall": 0.963,
+      "f1_score": 0.9774,
+      "support": 135
+    },
+    "Groceries": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 30
+    },
+    "Others": {
+      "precision": 1.0,
+      "recall": 0.8247,
+      "f1_score": 0.904,
+      "support": 97
+    },
+    "P2P Transfers": {
+      "precision": 0.937,
+      "recall": 0.9954,
+      "f1_score": 0.9653,
+      "support": 433
+    },
+    "Shopping": {
+      "precision": 0.7143,
+      "recall": 1.0,
+      "f1_score": 0.8333,
+      "support": 15
+    },
+    "Telecom": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 9
+    },
+    "Transport": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 21
+    },
+    "Travel & Hotel": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 3
+    },
+    "Uncategorized": {
+      "precision": 0.9742,
+      "recall": 0.867,
+      "f1_score": 0.9175,
+      "support": 218
+    }
+  },
+  "confusion_matrix": {
+    "labels": [
+      "Education",
+      "Entertainment",
+      "Finance & Investment",
+      "Food & Dining",
+      "Groceries",
+      "Others",
+      "P2P Transfers",
+      "Shopping",
+      "Telecom",
+      "Transport",
+      "Travel & Hotel",
+      "Uncategorized"
+    ],
+    "matrix": [
+      [
+        7,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        130,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        3
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        30,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        11,
+        0,
+        0,
+        80,
+        0,
+        5,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        431,
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        9,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        21,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        27,
+        1,
+        0,
+        0,
+        0,
+        189
+      ]
+    ]
+  }
+}

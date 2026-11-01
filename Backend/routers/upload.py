@@ -206,7 +206,9 @@ from supabase import create_client, ClientOptions
 from parsers.pdf_parser import parse_pdf
 from parsers.csv_parser import parse_csv
 from categorizer.rules import categorize_transactions
+from categorizer.semantic_categorizer import semantic_categorize_batch
 from categorizer.ai_categorizer import ai_categorize_batch
+from services.embeddings import generate_embeddings_batch
 import os
 from dotenv import load_dotenv
 
@@ -285,8 +287,9 @@ async def upload_file(
     if not transactions:
         raise HTTPException(status_code=422, detail="No transactions found in file")
 
-    print("[UPLOAD 2/5] Categorizing transactions (Rules + AI)...")
+    print("[UPLOAD 2/5] Categorizing transactions (Layer 1: Rules -> Layer 2: Semantic -> Layer 3: AI)...")
     transactions = categorize_transactions(transactions)
+    transactions = semantic_categorize_batch(transactions, threshold=0.45)
     transactions = ai_categorize_batch(transactions)
 
     print("[UPLOAD 3/5] Inserting new upload record...")
@@ -299,9 +302,53 @@ async def upload_file(
 
     upload_id = upload_record.data[0]["id"]
 
-    print("[UPLOAD 4/5] Inserting transaction rows...")
-    rows = [{**t, "upload_id": upload_id, "user_id": user_id} for t in transactions]
-    user_supabase.table("transactions").insert(rows).execute()
+    print("[UPLOAD 4/5] Computing dense semantic embeddings (fastembed) and inserting transaction rows...")
+    try:
+        texts_to_embed = [
+            f"{t.get('category', '')}: {t.get('description', '')} {t.get('raw_description', '')}"
+            for t in transactions
+        ]
+        embeddings = generate_embeddings_batch(texts_to_embed)
+    except Exception as e:
+        print(f"[UPLOAD WARNING] Could not generate embeddings: {e}")
+        embeddings = [None] * len(transactions)
+
+    # Columns strictly supported by standard Supabase schema
+    CORE_KEYS = {'date', 'description', 'raw_description', 'amount', 'type', 'balance', 'bank_name', 'category', 'categorization_source', 'confidence'}
+
+    rows = []
+    for t, emb in zip(transactions, embeddings):
+        row_data = {k: v for k, v in t.items() if k in CORE_KEYS}
+        row_data["upload_id"] = upload_id
+        row_data["user_id"] = user_id
+        if emb is not None:
+            row_data["embedding"] = emb
+        rows.append(row_data)
+
+    try:
+        user_supabase.table("transactions").insert(rows).execute()
+    except Exception as insert_err:
+        # Fallback 1: Retry without categorization metadata in case new columns are not yet in Supabase
+        print(f"[UPLOAD WARNING] Insert with full metadata failed ({insert_err}). Retrying with base columns...")
+        BASE_KEYS = {'date', 'description', 'raw_description', 'amount', 'type', 'balance', 'bank_name', 'category'}
+        try:
+            base_rows = []
+            for t, emb in zip(transactions, embeddings):
+                r_base = {k: v for k, v in t.items() if k in BASE_KEYS}
+                r_base["upload_id"] = upload_id
+                r_base["user_id"] = user_id
+                if emb is not None:
+                    r_base["embedding"] = emb
+                base_rows.append(r_base)
+            user_supabase.table("transactions").insert(base_rows).execute()
+        except Exception as retry_err:
+            # Fallback 2: Retry without embedding column
+            print(f"[UPLOAD WARNING] Fallback 1 failed ({retry_err}). Retrying without embeddings...")
+            plain_rows = [{k: v for k, v in t.items() if k in BASE_KEYS} for t in transactions]
+            for r in plain_rows:
+                r["upload_id"] = upload_id
+                r["user_id"] = user_id
+            user_supabase.table("transactions").insert(plain_rows).execute()
 
     print("[UPLOAD 5/5] Upload complete!")
     return {

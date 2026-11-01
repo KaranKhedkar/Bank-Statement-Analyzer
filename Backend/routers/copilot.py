@@ -86,7 +86,8 @@ async def chat_with_copilot(
         "user_id": user_id,
         "transactions": transactions,
         "anomalies": anomalies,
-        "forecast_data": {}
+        "forecast_data": {},
+        "supabase": user_supabase
     }
 
     # 3. Run copilot agentic turn in threadpool

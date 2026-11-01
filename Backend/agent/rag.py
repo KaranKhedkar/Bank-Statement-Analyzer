@@ -1,5 +1,13 @@
 import pandas as pd
+import logging
 from typing import List, Dict, Any, Optional
+
+logger = logging.getLogger("rag")
+
+try:
+    from services.embeddings import generate_embedding
+except ImportError:
+    generate_embedding = None
 
 def build_financial_context(
     transactions: List[Dict[str, Any]], 
@@ -86,11 +94,45 @@ Top Expense Recipients:
 """
     return profile.strip()
 
-def retrieve_relevant_transactions(transactions: List[Dict[str, Any]], query: str, top_k: int = 10) -> List[Dict[str, Any]]:
+def retrieve_relevant_transactions(
+    transactions: List[Dict[str, Any]], 
+    query: str, 
+    top_k: int = 10,
+    user_id: Optional[str] = None,
+    supabase_client: Optional[Any] = None
+) -> List[Dict[str, Any]]:
     """
-    Fast keyword & token retrieval over transactions for specific entity queries.
+    Hybrid Semantic + Keyword Retrieval over transactions.
+    
+    1. Dense Semantic Retrieval: If supabase_client and user_id are provided,
+       generates a 384-dim embedding via fastembed (all-MiniLM-L6-v2) and queries
+       pgvector in Supabase via match_transactions RPC.
+    2. Graceful Fallback: If vector retrieval returns empty, is not configured, or
+       encounters an error, falls back to fast keyword token overlap.
     """
-    if not transactions or not query:
+    if not query or not query.strip():
+        return transactions[:top_k] if transactions else []
+
+    # --- 1. DENSE SEMANTIC RETRIEVAL VIA PGVECTOR ---
+    if supabase_client and user_id and generate_embedding:
+        try:
+            query_vec = generate_embedding(query)
+            if query_vec:
+                rpc_res = supabase_client.rpc("match_transactions", {
+                    "p_user_id": user_id,
+                    "query_embedding": query_vec,
+                    "match_threshold": 0.20,
+                    "match_count": top_k
+                }).execute()
+                
+                if rpc_res.data and len(rpc_res.data) > 0:
+                    logger.info(f"[RAG] pgvector dense search returned {len(rpc_res.data)} matches for: '{query}'")
+                    return rpc_res.data
+        except Exception as e:
+            logger.warning(f"[RAG] pgvector search failed or not ready ({e}). Falling back to keyword matching.")
+
+    # --- 2. FALLBACK: TOKEN / KEYWORD OVERLAP RETRIEVAL ---
+    if not transactions:
         return []
 
     tokens = [t.lower().strip() for t in query.split() if len(t) > 2]

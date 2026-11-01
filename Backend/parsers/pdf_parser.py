@@ -464,6 +464,16 @@ def extract_transactions_from_table(table, bank_name, prev_columns=None):
         # Use previous columns if no header found (continuation table)
         if prev_columns:
             columns = prev_columns
+        elif bank_name == "State Bank of India" or (len(table) > 1 and len(table[1]) >= 7 and parse_date(str(table[1][0]))):
+            # SBI 7-column fallback: [Txn Date, Value Date, Narration, Ref/Chq No, Debit, Credit, Balance]
+            columns = {
+                'balance_idx': 6,
+                'date_idx': 0,
+                'desc_idx': 2,
+                'debit_idx': 4,
+                'credit_idx': 5,
+                'amount_idx': None
+            }
         else:
             return transactions, prev_columns
 
@@ -534,10 +544,12 @@ def parse_pdf(contents):
                 full_text += page_text
                 if bank_name == "Unknown Bank":
                     bank_name = detect_bank(full_text)
-                tables = page.extract_tables({
-                    "vertical_strategy": "text", 
-                    "horizontal_strategy": "text"
-                })
+                tables = page.extract_tables()
+                if not tables:
+                    tables = page.extract_tables({
+                        "vertical_strategy": "text", 
+                        "horizontal_strategy": "text"
+                    })
                 for table in tables:
                     page_transactions, prev_columns = extract_transactions_from_table(table, bank_name, prev_columns)
                     transactions.extend(page_transactions)

@@ -1,0 +1,116 @@
+{
+  "dataset_info": {
+    "total_transactions": 981,
+    "total_debits": 696,
+    "injected_anomalies": 35,
+    "contamination_rate": 0.0503,
+    "source_statements": [
+      "SBI (01-04-25) (26-2-26).pdf",
+      "SBI (27-2-26 ) (01-11-26).pdf"
+    ]
+  },
+  "models": {
+    "model_a_zscore_iqr": {
+      "precision": 0.4857,
+      "recall": 0.4857,
+      "f1": 0.4857,
+      "roc_auc": 0.9696,
+      "pr_auc": 0.4605,
+      "prec_at_k": 0.4857,
+      "tp": 17,
+      "fp": 18,
+      "tn": 643,
+      "fn": 18,
+      "detected_count": 35,
+      "latency_ms": 4.84
+    },
+    "model_b_lof": {
+      "precision": 0.1714,
+      "recall": 0.1714,
+      "f1": 0.1714,
+      "roc_auc": 0.8588,
+      "pr_auc": 0.1654,
+      "prec_at_k": 0.1714,
+      "tp": 6,
+      "fp": 29,
+      "tn": 632,
+      "fn": 29,
+      "detected_count": 35,
+      "latency_ms": 9.58
+    },
+    "model_c_isolation_forest_baseline": {
+      "precision": 0.6571,
+      "recall": 0.6571,
+      "f1": 0.6571,
+      "roc_auc": 0.9666,
+      "pr_auc": 0.4805,
+      "prec_at_k": 0.6571,
+      "tp": 23,
+      "fp": 12,
+      "tn": 649,
+      "fn": 12,
+      "detected_count": 35,
+      "latency_ms": 142.65
+    },
+    "model_c_isolation_forest_tuned": {
+      "precision": 0.6522,
+      "recall": 0.8571,
+      "f1": 0.7407,
+      "roc_auc": 0.9804,
+      "pr_auc": 0.5243,
+      "prec_at_k": 0.5714,
+      "tp": 30,
+      "fp": 16,
+      "tn": 645,
+      "fn": 5,
+      "detected_count": 46,
+      "latency_ms": 158.87
+    }
+  },
+  "type_breakdown": {
+    "global_amount_spike": {
+      "count": 10,
+      "model_a_detected": 10,
+      "model_b_detected": 0,
+      "model_c_base_detected": 10,
+      "model_c_tuned_detected": 10,
+      "model_a_rate": 1.0,
+      "model_b_rate": 0.0,
+      "model_c_base_rate": 1.0,
+      "model_c_tuned_rate": 1.0
+    },
+    "category_relative_spike": {
+      "count": 10,
+      "model_a_detected": 4,
+      "model_b_detected": 0,
+      "model_c_base_detected": 6,
+      "model_c_tuned_detected": 10,
+      "model_a_rate": 0.4,
+      "model_b_rate": 0.0,
+      "model_c_base_rate": 0.6,
+      "model_c_tuned_rate": 1.0
+    },
+    "temporal_timing_anomaly": {
+      "count": 8,
+      "model_a_detected": 0,
+      "model_b_detected": 4,
+      "model_c_base_detected": 0,
+      "model_c_tuned_detected": 3,
+      "model_a_rate": 0.0,
+      "model_b_rate": 0.5,
+      "model_c_base_rate": 0.0,
+      "model_c_tuned_rate": 0.375
+    },
+    "multivariate_pattern_anomaly": {
+      "count": 7,
+      "model_a_detected": 3,
+      "model_b_detected": 2,
+      "model_c_base_detected": 7,
+      "model_c_tuned_detected": 7,
+      "model_a_rate": 0.4286,
+      "model_b_rate": 0.2857,
+      "model_c_base_rate": 1.0,
+      "model_c_tuned_rate": 1.0
+    }
+  }
+}
