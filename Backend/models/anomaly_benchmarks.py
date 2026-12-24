@@ -146,28 +146,53 @@ def run_isolation_forest_benchmark(
     latency = time.perf_counter() - t0
     return preds, norm_scores, latency
 
+def compute_pos_cat_robust_z(
+    amounts: np.ndarray,
+    categories: pd.Series,
+    mad_floor: float = 0.25,
+    min_cat: int = 5
+) -> np.ndarray:
+    """
+    One-sided upper-tail log-space MAD robust z-score within each category.
+    - Log-space stabilizes skewed personal spending distributions.
+    - MAD floor smoothed toward global MAD prevents blowups on tiny categories
+      (e.g. median ₹1 categories where naive amount/(median+1) explodes).
+    - Clamping at 0 focuses isolation splits on overspending (upper tail) rather
+      than flagging unusually small payments.
+    """
+    amt = np.maximum(np.asarray(amounts, dtype=float), 0.0)
+    log_amt = np.log1p(amt)
+    s_lamt = pd.Series(log_amt)
+    s_cat = pd.Series(categories.fillna("Uncategorized").astype(str).values)
+
+    cat_lmed = s_lamt.groupby(s_cat).transform("median").values
+    cat_cnt = s_cat.groupby(s_cat).transform("count").values
+    global_lmed = float(np.median(log_amt))
+    global_mad = float(np.median(np.abs(log_amt - global_lmed))) or 1.0
+
+    cat_mad = pd.Series(np.abs(log_amt - cat_lmed)).groupby(s_cat).transform("median").values
+    eff_mad = np.where(cat_cnt >= min_cat, np.maximum(cat_mad, global_mad * mad_floor), global_mad)
+    return np.maximum((log_amt - cat_lmed) / (1.4826 * eff_mad + 1e-6), 0.0)
+
 def run_tuned_isolation_forest(
     df: pd.DataFrame,
     contamination: float = 0.065,
-    n_estimators: int = 100
+    n_estimators: int = 200
 ) -> Tuple[np.ndarray, np.ndarray, float]:
-    """Model C-Tuned: Tuned Isolation Forest with Category Median Ratio Feature."""
+    """
+    Model C-Tuned: Isolation Forest on [amount, pos_cat_robust_z].
+    Removes arbitrary LabelEncoder ordering and replaces naive cat_ratio
+    with a one-sided upper-tail log-space MAD robust z-score.
+    """
     t0 = time.perf_counter()
-    le = LabelEncoder()
-    cat_enc = le.fit_transform(df["category"].fillna("Uncategorized").astype(str))
-    
-    amounts = df["amount"].values
-    cat_s = pd.Series(cat_enc)
-    amt_s = pd.Series(amounts)
-    cat_medians = amt_s.groupby(cat_s).transform("median").values + 1.0
-    cat_ratio = amounts / cat_medians
-    
-    X = np.column_stack([amounts, cat_ratio, cat_enc])
-    
+    amounts = np.maximum(df["amount"].values.astype(float), 0.0)
+    pos_cat_rz = compute_pos_cat_robust_z(amounts, df["category"])
+    X = np.column_stack([amounts, pos_cat_rz])
+
     clf = IsolationForest(n_estimators=n_estimators, contamination=contamination, random_state=42)
     pred_raw = clf.fit_predict(X)
     preds = (pred_raw == -1).astype(int)
-    
+
     decision = clf.decision_function(X)
     norm_scores = 1.0 - (decision - np.min(decision)) / (np.max(decision) - np.min(decision) + 1e-9)
     latency = time.perf_counter() - t0
@@ -214,7 +239,7 @@ def run_full_anomaly_benchmark(debits_df: pd.DataFrame, contamination: float = 0
     preds_a, scores_a, lat_a = run_zscore_iqr(eval_df, contamination=contamination)
     preds_b, scores_b, lat_b = run_lof(eval_df, contamination=contamination, n_neighbors=35)
     preds_c, scores_c, lat_c = run_isolation_forest_benchmark(eval_df, contamination=contamination, n_estimators=100)
-    preds_c_opt, scores_c_opt, lat_c_opt = run_tuned_isolation_forest(eval_df, contamination=0.065, n_estimators=100)
+    preds_c_opt, scores_c_opt, lat_c_opt = run_tuned_isolation_forest(eval_df, contamination=0.065, n_estimators=200)
 
     m_a = compute_metrics(y_true, preds_a, scores_a, K=n_anom)
     m_a["latency_ms"] = round(lat_a * 1000, 2)

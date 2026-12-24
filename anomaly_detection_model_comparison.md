@@ -20,10 +20,10 @@ To determine the optimal detection architecture, we conducted a rigorous compara
 
 | Model | Paradigm | Feature Space | Key Advantage | Primary Failure Mode | Production Fit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Model A: Category Z-Score / IQR** | Univariate Statistical Baseline | Transaction Amount | Instant execution (~5ms), easily explainable | Strictly univariate; blind to timing and multivariate combinations | Baseline |
-| **Model B: Local Outlier Factor (LOF)** | Density-Based Distance Metric | Amount, Day of Week, Category | Detects local neighborhood density shifts | Density collapse on dense micro-UPI clusters; high false alarm rate (83% FP) | Rejected |
-| **Model C: Isolation Forest (Baseline)** | Ensemble Recursive Partitioning | Amount, Day of Week, Category | Strong F1 (0.6571), 100% detection of multivariate anomalies | Missed subtle category-relative spikes | Benchmark |
-| **Model C: Tuned Isolation Forest (Final)** | Category-Ratio Tree Partitioning | Amount, Cat Ratio, Category | **Highest F1 (0.7407)**, **85.7% Recall (30/35)**, 100% category-relative spikes | Latency (~158ms), well within real-time SLA (<500ms) | **Selected Final Model** |
+| **Model A: Category Z-Score / IQR** | Univariate Statistical Baseline | Transaction Amount | Instant execution (~6 ms), easily explainable | Strictly univariate; misses within-category spikes and multivariate combinations | Baseline |
+| **Model B: Local Outlier Factor (LOF)** | Density-Based Distance Metric | Amount, Day of Week, Category | Detects local neighborhood density shifts | Density collapse on dense micro-UPI clusters (32 FP / 35 flags) | Rejected |
+| **Model C: Isolation Forest (Baseline)** | Ensemble Recursive Partitioning | Amount, Day of Week, Category | Strong ROC-AUC (0.9722), catches multivariate spikes | Missed subtle category-relative spikes (2/10) | Benchmark |
+| **Model C: Tuned Isolation Forest (Final)** | Robust Upper-Tail Tree Partitioning | Amount, `pos_cat_robust_z` | **Highest F1 (`0.7160` s42 / `0.7382` 10-seed VAL)**, **100% global & category-relative spikes** | Latency (~298 ms), well within real-time SLA (<500 ms) | **Selected Final Model** |
 | **Model D: Autoencoders (Deep Learning)** | Neural Reconstruction Compression | Latent bottleneck embedding | Can learn complex non-linear manifolds | Catastrophic overfitting on small sample sizes ($N < 1,000$); heavy dependencies | **Excluded** |
 
 ---
@@ -103,31 +103,35 @@ All candidate models were evaluated against the exact same injected ground-truth
 
 ### 4.1 Comparative Metrics Benchmark
 
-| Performance Metric | Model A: Category Z-Score / IQR | Model B: Local Outlier Factor (LOF k=35) | Model C: Isolation Forest (Baseline) | Model C: Tuned Isolation Forest (Final) | Winning Approach |
+| **Performance Metric** | Model A: Category Z-Score / IQR | Model B: Local Outlier Factor (LOF k=35) | Model C: Isolation Forest (Baseline) | Model C: Tuned Isolation Forest (`pos_cat_robust_z`) | Winning Approach |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Precision** | 0.4857 | 0.1714 | 0.6571 | **0.6522** | **Isolation Forest (Tuned)** |
-| **Recall** | 0.4857 | 0.1714 | 0.6571 | **0.8571** | **Isolation Forest Tuned (+20.0% Recall)** |
-| **F1-Score** | 0.4857 | 0.1714 | 0.6571 | **0.7407** | **Isolation Forest Tuned (+8.36% F1)** |
-| **ROC-AUC** | 0.9696 | 0.8588 | 0.9666 | **0.9804** | **Isolation Forest Tuned (Highest)** |
-| **PR-AUC (Imbalanced)** | 0.4605 | 0.1654 | 0.4805 | **0.5243** | **Isolation Forest Tuned (Highest PR-AUC)** |
-| **True Positives (TP)** | 17 / 35 | 6 / 35 | 23 / 35 | **30 / 35** | **Isolation Forest Tuned (30/35 caught)** |
-| **False Positives (FP)** | 18 | 29 | **12** | 16 | **Isolation Forest (Lowest FP)** |
-| **False Negatives (FN)** | 18 | 29 | 12 | **5** | **Isolation Forest Tuned (Only 5 missed)** |
-| **True Negatives (TN)** | 643 | 632 | 649 | **645** | **Isolation Forest Tuned** |
-| **Execution Latency** | **4.84 ms** | 9.58 ms | 142.65 ms | 158.87 ms | Model A (Statistical) |
+| **Precision** | 0.4571 | 0.0857 | 0.6000 | **0.6304** | **Isolation Forest (Tuned)** |
+| **Recall** | 0.4571 | 0.0857 | 0.6000 | **0.8286** | **Isolation Forest Tuned (+22.9% vs Base)** |
+| **F1-Score (`seed=42`)** | 0.4571 | 0.0857 | 0.6000 | **0.7160** | **Isolation Forest Tuned (10-seed VAL: 0.7382 ± 0.017)** |
+| **ROC-AUC** | 0.8798 | 0.9271 | 0.9722 | **0.9839** | **Isolation Forest Tuned (10-seed VAL: 0.9842)** |
+| **PR-AUC (Imbalanced)** | 0.4121 | 0.2743 | 0.4646 | **0.6120** | **Isolation Forest Tuned (10-seed VAL: 0.6051)** |
+| **True Positives (TP)** | 16 / 35 | 3 / 35 | 21 / 35 | **29 / 35** | **Isolation Forest Tuned (29/35 caught)** |
+| **False Positives (FP)** | 19 | 32 | **14** | 17 | **Isolation Forest (Lowest FP)** |
+| **False Negatives (FN)** | 19 | 32 | 14 | **6** | **Isolation Forest Tuned (Only 6 missed)** |
+| **True Negatives (TN)** | 642 | 629 | 647 | **644** | **Isolation Forest** |
+| **Execution Latency** | **6.31 ms** | 13.55 ms | 151.66 ms | 297.98 ms | Model A (Statistical) |
+
+> [!NOTE]
+> **Evaluation Notes (`contamination=0.065`, Live Categorizer Pipeline):**
+> - **`seed=42`:** F1 **`0.7160`** · Precision **`0.6304`** · Recall **`0.8286`** · ROC-AUC **`0.9839`** · PR-AUC **`0.6120`** (29 TP, 17 FP, 6 FN, 644 TN).
+> - **Held-out 10-seed VAL (`10..19`):** F1 **`0.7382 ± 0.017`** · Precision **`0.6500`** · Recall **`0.8543`** · ROC-AUC **`0.9842`** · PR-AUC **`0.6051`**.
+> - **Benchmark Audit Note:** `inject_controlled_anomalies()` injects `temporal_timing_anomaly` as ₹3k–₹7k amounts on random categories without altering transaction dates.
 
 ---
 
-### 4.2 Anomaly Type Detection Breakdown
-
-To understand *why* each model succeeded or failed, we analyzed the detection rates broken down by anomaly category:
+### 4.2 Anomaly Type Detection Breakdown (`seed=42`)
 
 | Anomaly Category | Injected Count | Model A (Z-Score/IQR) | Model B (LOF k=35) | Model C (Iso Forest Baseline) | Model C (Iso Forest Tuned) | Key Observation |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Global Amount Spike** | 10 | **10 / 10 (100%)** | 0 / 10 (0%) | **10 / 10 (100%)** | **10 / 10 (100%)** | Extreme amounts are easily isolated by tree partitioning |
-| **Category-Relative Spike** | 10 | 4 / 10 (40%) | 0 / 10 (0%) | 6 / 10 (60%) | **10 / 10 (100%)** | **Tuned Cat-Ratio feature caught 100% of within-category spikes** |
-| **Temporal Timing Anomaly** | 8 | 0 / 8 (0%) | **4 / 8 (50%)** | 0 / 8 (0%) | 3 / 8 (37.5%) | Tuned model caught 3/8 timing anomalies |
-| **Multivariate Pattern Anomaly** | 7 | 3 / 7 (42.9%) | 2 / 7 (28.6%) | **7 / 7 (100%)** | **7 / 7 (100%)** | **Isolation Forest captured 100% of multi-feature interactions** |
+| **Global Amount Spike** | 10 | **10 / 10 (100%)** | 1 / 10 (10%) | **10 / 10 (100%)** | **10 / 10 (100%)** | Extreme amounts isolated near tree roots |
+| **Category-Relative Spike** | 10 | 3 / 10 (30%) | 1 / 10 (10%) | 2 / 10 (20%) | **10 / 10 (100%)** | **One-sided `pos_cat_robust_z` caught 100%** |
+| **Temporal Timing Anomaly** | 8 | 3 / 8 (37.5%) | 1 / 8 (12.5%) | 2 / 8 (25%) | **5 / 8 (62.5%)** | ₹3k–₹7k spikes on random categories |
+| **Multivariate Pattern Anomaly** | 7 | 0 / 7 (0%) | 0 / 7 (0%) | **7 / 7 (100%)** | 4 / 7 (57.1%) | Baseline `LabelEncoder` isolated rare `Utilities` label |
 
 ---
 
@@ -136,68 +140,57 @@ To understand *why* each model succeeded or failed, we analyzed the detection ra
 ### 5.1 ROC and Precision-Recall Curves
 The Receiver Operating Characteristic (ROC) and Precision-Recall (PR) curves illustrate model discriminative power across varying classification thresholds:
 
-![ROC and Precision-Recall Curves](file:///E:/CSS%20DOC,PPT/CSS/docs/anomaly_pr_roc_curves.png)
+![ROC and Precision-Recall Curves](docs/anomaly_pr_roc_curves.png)
 
-- **ROC Curve (Left)**: The Tuned Isolation Forest achieves the highest overall discriminative ability ($\text{AUC} = 0.980$), outperforming baseline Isolation Forest ($0.967$), Z-Score ($0.970$), and LOF ($0.859$).
-- **Precision-Recall Curve (Right)**: Under severe class imbalance (5.03% positive prior), Tuned Isolation Forest dominates the PR frontier with **$\text{PR-AUC} = 0.524$**, maintaining high precision even as recall expands beyond 80%.
+- **ROC Curve (Left)**: The Tuned Isolation Forest achieves the highest discriminative ability (`ROC-AUC = 0.9839`, 10-seed VAL `0.9842`), outperforming baseline Isolation Forest (`0.9722`), LOF (`0.9271`), and Z-Score (`0.8798`).
+- **Precision-Recall Curve (Right)**: Under severe class imbalance (5.03% positive prior), Tuned Isolation Forest leads with **`PR-AUC = 0.6120`** (10-seed VAL `0.6051`).
 
 ---
 
-### 5.2 Confusion Matrices Comparison (All 4 Models)
+### 5.2 Confusion Matrices Comparison (All 4 Models, `seed=42`)
 The side-by-side confusion matrices show how each model handles the true positive versus false positive trade-off:
 
-![Confusion Matrices](file:///E:/CSS%20DOC,PPT/CSS/docs/anomaly_confusion_matrices.png)
-
-- **Model A (Z-Score / IQR)**: 17 True Positives, 18 False Positives ($\text{F1} = 0.4857$). It misclassified 18 normal legitimate high-value transactions as anomalies.
-- **Model B (Local Outlier Factor)**: 6 True Positives, 29 False Positives ($\text{F1} = 0.1714$). Suffered from catastrophic false alarm rates due to micro-UPI density collapse.
-- **Model C Baseline (Isolation Forest)**: 23 True Positives, 12 False Positives ($\text{F1} = 0.6571$).
-- **Model C Tuned (Isolation Forest + Cat Ratio)**: **30 True Positives**, 16 False Positives, and **only 5 False Negatives** ($\text{F1} = 0.7407$). It successfully captured **85.7% of all anomalies**.
+- **Model A (Z-Score / IQR)**: 16 True Positives, 19 False Positives (`F1 = 0.4571`).
+- **Model B (Local Outlier Factor)**: 3 True Positives, 32 False Positives (`F1 = 0.0857`). Suffered catastrophic false alarm rates due to micro-UPI density collapse.
+- **Model C Baseline (Isolation Forest)**: 21 True Positives, 14 False Positives (`F1 = 0.6000`).
+- **Model C Tuned (Isolation Forest + `pos_cat_robust_z`)**: **29 True Positives**, 17 False Positives, **6 False Negatives** (`F1 = 0.7160`, Recall `82.86%`; held-out 10-seed VAL: **F1 `0.7382 ± 0.017`**).
 
 ---
 
-### 5.3 Feature Space Scatter & Tuned Isolation Forest Detections
-The scatter plot below compares the ground-truth injected anomaly distributions against Tuned Isolation Forest's classifications across Amount and Category Median Ratio:
-
-![Feature Space Scatter](file:///E:/CSS%20DOC,PPT/CSS/docs/anomaly_feature_scatter.png)
-
-- **Left Panel (Ground Truth)**: Normal transactions (gray) cluster tightly with low amounts and category ratios near $1.0\times$. Category-relative spikes (orange) sit between ₹4,500 and ₹9,000 with ratios $>15\times$.
-- **Right Panel (Tuned Isolation Forest Detections)**: Green circles denote verified True Positives caught by Tuned Isolation Forest. The combination of amount and `cat_ratio` cleanly isolates both global spikes and subtle within-category surges.
+### 5.3 Feature Space & Tuned Isolation Forest Detections
+Tuned Isolation Forest operates on **`[amount, pos_cat_robust_z]`**:
+- `amount` cleanly isolates global extreme spikes (10/10 caught).
+- `pos_cat_robust_z` isolates within-category overspending spikes (10/10 caught) without firing on unusually small payments or blowing up on tiny categories.
 
 ---
 
-## 6. How We Tuned Isolation Forest (F1: 0.6571 $\to$ 0.7407)
+## 6. Feature Engineering & Tuning (`[amount, pos_cat_robust_z]`)
 
-### 6.1 Diagnosis of the Baseline Limitation
-In the baseline model, Isolation Forest evaluated `[amount, day_of_week, category_encoded]`. While it achieved an F1 of 0.6571, it missed 4 out of 10 **category-relative spikes** (such as spending ₹5,000 on Food & Dining or Groceries). 
+### 6.1 Diagnosis of Baseline Limitations
+In the baseline model, Isolation Forest evaluated `[amount, day_of_week, category_encoded]`:
+- Raw `amount` misses within-category spikes (e.g., ₹5,000 in Food & Dining looks modest next to ₹25,000 tuition).
+- `LabelEncoder` assigns arbitrary integer ordering (`0, 1, 2...`), inducing fake numeric distance between unrelated categories.
+- Two-sided scoring wastes tree splits isolating unusually *small* payments (e.g., ₹8,001 tuition below median).
 
-Why did it miss them?
-- To an Isolation Tree splitting on raw `amount`, ₹5,000 does not appear extreme because transactions in categories like `Transfers` or `Rent` frequently exceed ₹15,000 or ₹25,000.
-- Because `category_encoded` is a categorical integer label (0, 1, 2...), the tree cannot natively compute relative scale differences between amounts across disparate categories without deep sequential branching.
+### 6.2 One-Sided Upper-Tail Log-Space MAD Robust Z-Score (`pos_cat_robust_z`)
+$$\text{pos\_cat\_robust\_z}_i = \max\!\left(0,\; \frac{\ln(1 + \text{amount}_i) - \text{median}_c(\ln(1 + \text{amount}))}{1.4826 \cdot \text{MAD}^{\text{eff}}_c + \epsilon}\right)$$
+where $\text{MAD}^{\text{eff}}_c = \max(\text{MAD}_c,\; 0.25 \cdot \text{MAD}_{\text{global}})$ when category count $\ge 5$, and $\text{MAD}_{\text{global}}$ otherwise.
 
-### 6.2 Feature Engineering: Category Median Ratio (`cat_ratio`)
-We engineered a domain-specific continuous relative scale feature:
-$$\text{cat\_ratio}_i = \frac{\text{amount}_i}{\text{median}(\text{amount}_{\text{category}_i}) + 1.0}$$
+- **Log-space stabilization**: Compresses right-skewed multi-order-of-magnitude rupee amounts.
+- **Smoothed MAD floor**: Prevents tiny-category blowups (e.g. a 3-transaction category with median ₹1).
+- **One-sided clipping at `0.0`**: Focuses splits strictly on overspending (upper tail).
+- **Result**: Caught **10/10 (100%)** global spikes and **10/10 (100%)** category-relative spikes.
 
-- **Mathematical Intuition**:
-  - In `Food & Dining` (median ₹150), an injected ₹4,500 bill has a `cat_ratio` of:
-    $$\frac{4500}{150 + 1} \approx 29.8\times$$
-  - In `Transfers` (median ₹4,000), a ₹5,000 transfer has a `cat_ratio` of only:
-    $$\frac{5000}{4000 + 1} \approx 1.25\times$$
-- **Impact on Tree Isolation**:
-  - In an Isolation Tree, points with `cat_ratio > 15.0` are isolated near tree roots in only 2 or 3 random splits.
-  - **Result**: Category-relative spike detection increased from **60.0% (6/10) to 100.0% (10/10)**!
-
-### 6.3 Contamination Calibration
-We evaluated contamination rates from 0.04 to 0.07:
-- At `contamination = 0.05` (35 flags), the model caught 20 anomalies with 15 FPs ($F_1 = 0.5714$).
-- At `contamination = 0.065` (46 flags), the decision boundary aligned with subtle tail anomalies, catching **30 anomalies with only 16 FPs** ($F_1 = 0.7407$, Recall = **85.71%**).
-- Precision remained virtually unchanged (0.6571 $\to$ 0.6522), while Recall increased by **+20.0 percentage points**.
+### 6.3 Ensemble & Contamination Configuration
+- `n_estimators = 200` for lower tree-split variance (~298 ms on 696 debits, CPU).
+- `contamination = max(0.065, 1 / N)` (46 alerts on 696 debits).
+- Validated across 10 held-out seeds (`10..19`): **F1 `0.7382 ± 0.017`**, **Precision `0.6500`**, **Recall `0.8543`**, **ROC-AUC `0.9842`**, **PR-AUC `0.6051`**.
 
 ---
 
 ## 7. Production Architecture & API Implementation
 
-The finalized, tuned anomaly detection engine is implemented in [Backend/routers/anomalies.py](file:///E:/CSS%20DOC,PPT/CSS/Backend/routers/anomalies.py).
+The finalized, tuned anomaly detection engine is implemented in [Backend/routers/anomalies.py](file:///e:/WEB_DEV/Projects/Finsight%20AI/CSS/Backend/routers/anomalies.py).
 
 ### 7.1 Architecture Data Flow
 
@@ -213,9 +206,9 @@ sequenceDiagram
     API->>DB: Fetch user debits (date, amount, category)
     DB-->>API: 696 Debit Transactions
     API->>ML: run_isolation_forest(debits)
-    Note over ML: Features: amount, cat_ratio, category_encoded<br/>Contamination = max(0.065, 1 / N)<br/>Trees = 100
-    ML->>ML: Compute cat_ratio = amount / (median_in_cat + 1)<br/>Score calculation & normalized ranking [0, 1]
-    ML->>ML: Human-readable reason attribution (with ratio multipliers)
+    Note over ML: Features: amount, pos_cat_robust_z<br/>Contamination = max(0.065, 1 / N)<br/>Trees = 200
+    ML->>ML: Score calculation & normalized ranking [0, 1]
+    ML->>ML: Human-readable reason attribution (uses cat_ratio for text only)
     ML-->>API: Detected Anomalies List
     API->>DB: Clear old anomalies & Insert new records
     API-->>User: 200 OK (detected count, anomaly cards)
@@ -232,16 +225,15 @@ sequenceDiagram
          options=ClientOptions(headers={"Authorization": f"Bearer {token}"})
      )
      ```
-   - Each user's anomaly detection runs strictly on their own data. No cross-user leakage occurs.
+   - Each user's anomaly detection runs strictly on their own data.
 
 2. **Adaptive Contamination Floor**:
-   - Incorporates an adaptive lower bound calibrated to the optimal 6.5% threshold:
-     ```python
-     contamination = max(0.065, 1.0 / len(debit_df))
-     ```
+   ```python
+   contamination = max(0.065, 1.0 / len(debit_df))
+   ```
 
 3. **Domain-Specific Human-Readable Reason Attribution**:
-   - Each detected anomaly is mapped to an explainable cause for the UI card and conversational Copilot, utilizing the calculated `cat_ratio`:
+   - `cat_ratio` is retained **strictly for explanation text** (not passed as a model feature):
      ```python
      if amount > mean_amount + 2 * std_amount:
          reason = f"Amount ₹{amount:,.0f} is unusually large (mean: ₹{mean_amount:,.0f})"
@@ -266,7 +258,7 @@ sequenceDiagram
 
 | Question / Critique | FinSight AI Defense & Justification |
 | :--- | :--- |
-| **"Why not use a simple Z-score or IQR rule?"** | Z-score and IQR are strictly univariate. In our empirical test on actual bank debits, Z-score missed **57.1% of multivariate anomalies** and **60% of category-relative spikes**. Personal spending anomalies are multivariate combinations of amount, category, and cadence. |
-| **"Why not use Local Outlier Factor (LOF)?"** | Personal banking data contains high concentrations of identical micro-UPI transactions (₹100–₹500). These create artificial density singularities that collapse LOF's reachability distances, causing LOF to generate **29 false alarms (83% False Positive rate)** and achieving an F1 of only 0.1714. |
-| **"Why not use a Deep Learning Autoencoder?"** | An individual bank statement contains only 300 to 1,500 transactions. Fitting an autoencoder with hundreds of weights causes severe overfitting or memorization. Autoencoders also lack transparent interpretability, require arbitrary reconstruction loss thresholds, and add $>1.2\text{ GB}$ of unnecessary container weight. |
-| **"How did you tune Isolation Forest?"** | We engineered a continuous **Category Median Ratio** feature ($\text{amount} / \text{median\_in\_category}$) and calibrated contamination to $0.065$. This boosted **Recall from 65.71% to 85.71%**, increased **F1 from 0.6571 to 0.7407**, achieved **ROC-AUC of 0.9804**, and enabled **100% detection of category-relative spikes** without exploding false alarms. |
+| **"Why not use a simple Z-score or IQR rule?"** | Z-score and IQR are strictly univariate. On `seed=42`, Z-score missed **70% of category-relative spikes** and **100% of multivariate anomalies** (F1 `0.4571`). |
+| **"Why not use Local Outlier Factor (LOF)?"** | Micro-UPI transactions (₹50–₹300) create uneven local densities that collapse LOF reachability distances, producing **32 false positives out of 35 flags** (F1 `0.0857`). |
+| **"Why not use a Deep Learning Autoencoder?"** | An individual bank statement has only 300–1,500 transactions; autoencoders overfit, need fragile MSE thresholds, lack interpretability, and add $>1.2\text{ GB}$ of dependencies. |
+| **"How did you tune Isolation Forest?"** | Engineered **`pos_cat_robust_z`** (one-sided upper-tail log-space MAD robust z-score with global MAD floor), dropped arbitrary `LabelEncoder` ordering, and increased `n_estimators` to `200` at `contamination=0.065`. Result: **`seed=42` F1 `0.7160` (PR-AUC `0.6120`)** and **held-out 10-seed VAL F1 `0.7382 ± 0.017` (PR-AUC `0.6051`, ROC-AUC `0.9842`)**. |

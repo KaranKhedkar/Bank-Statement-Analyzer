@@ -37,7 +37,7 @@ Personal bank statements in India (exported from institutions like **SBI, HDFC, 
 >
 > *On the ingestion layer, I built a dual-mode parser with a deterministic 7-column fallback that extracts 100% of multi-line narrations without truncation. To solve categorization cost and privacy, I designed a **3-tier hybrid pipeline**: deterministic rules (Layer 1) categorize 68.8% of transactions at 0.04 ms/txn; a FastEmbed ONNX semantic prototype engine (Layer 2) resolves 98.4% of the remainder locally on CPU; and a batched Groq 120B LLM (Layer 3) handles edge cases, slashing external API calls by 99.5% with **94.60% overall accuracy** across 17 categories.*
 >
-> *For analytics, the system uses a tuned **Isolation Forest** (F1 = 0.7407, ROC-AUC = 0.9804) for multi-dimensional anomaly detection and an **adaptive forecasting router** (`Seasonal Naive` for 12–23m continuous histories at **40.70% WAPE**, `Hurdle` for sparse categories, and `Prophet` gated to `>= 24` months for yearly seasonality). Finally, I implemented an **Agentic Financial Copilot** using a **Hybrid Semantic RAG architecture** (FastEmbed + Supabase pgvector HNSW + deterministic Python tools) that delivers mathematically exact answers and dynamically injects interactive Recharts visualizations into the conversation."*
+> *For analytics, the system uses a tuned **Isolation Forest** (`[amount, pos_cat_robust_z]`, **F1 = 0.7160** `seed=42` / **0.7382 ± 0.017** held-out 10-seed VAL, **ROC-AUC = 0.9839**, **PR-AUC = 0.6120**) for anomaly detection and an **adaptive forecasting router** (`Seasonal Naive` for 12–23m continuous histories at **40.70% WAPE**, `Hurdle` for sparse categories, and `Prophet` gated to `>= 24` months for yearly seasonality). Finally, I implemented an **Agentic Financial Copilot** using a **Hybrid Semantic RAG architecture** (FastEmbed + Supabase pgvector HNSW + deterministic Python tools) that delivers mathematically exact answers and dynamically injects interactive Recharts visualizations into the conversation."*
 
 ---
 
@@ -239,7 +239,7 @@ Four models were implemented and evaluated across a 7-month test split (2026-04 
 
 $$\text{WAPE} = \frac{\sum |y_t - \hat{y}_t|}{\sum y_t} \times 100\%$$
 
-Auditing showed our earlier tuned Prophet (`yearly_seasonality=6`, **41.74% WAPE**) was imitating `y_{t-12}` with ~11 Fourier terms on 12–18 rows and collapsing interval coverage (`14–29%`). Production now routes **12–23m continuous** series to **Seasonal Naive** (`confidence="low"`), **sparse** (`zero_ratio >= 0.35`) series to **Hurdle (`p × median`)**, and enables **Prophet** yearly seasonality only once `>= 24` months exist.
+Production routes **12–23m continuous** series to **Seasonal Naive** (`confidence="low"`, **40.70% WAPE**, MAE ₹15,342.71), **sparse** (`zero_ratio >= 0.35`) series to **Hurdle (`p × median`)**, and enables **Prophet** yearly seasonality only once `>= 24` months exist.
 
 ### 5.3 Mathematical Formulation & Justification
 Prophet decomposes the time series into an additive generalized model:
@@ -271,16 +271,18 @@ Four anomaly detection paradigms were implemented and evaluated across **696 act
 
 | Anomaly Detection Model | Precision | Recall | $F_1$-Score | ROC-AUC | PR-AUC | Latency (ms) | Category-Relative Recall |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Model A: Z-Score / IQR (Statistical)** | 0.4857 | 0.4857 | 0.4857 | 0.9696 | 0.4605 | **4.84 ms** | 40.0% (4/10) |
-| **Model B: Local Outlier Factor (LOF)** | 0.1714 | 0.1714 | 0.1714 | 0.8588 | 0.1654 | 9.58 ms | 0.0% (0/10) |
-| **Model C: Isolation Forest (Baseline)** | 0.6571 | 0.6571 | 0.6571 | 0.9666 | 0.4805 | 142.65 ms | 60.0% (6/10) |
-| **Model C: Isolation Forest (Tuned)** | **0.6522** | **0.8571** | **0.7407** | **0.9804** | **0.5243** | 158.87 ms | **100.0% (10/10)** |
+| **Model A: Z-Score / IQR (Statistical)** | 0.4571 | 0.4571 | 0.4571 | 0.8798 | 0.4121 | **6.31 ms** | 30.0% (3/10) |
+| **Model B: Local Outlier Factor (LOF)** | 0.0857 | 0.0857 | 0.0857 | 0.9271 | 0.2743 | 13.55 ms | 10.0% (1/10) |
+| **Model C: Isolation Forest (Baseline)** | 0.6000 | 0.6000 | 0.6000 | 0.9722 | 0.4646 | 151.66 ms | 20.0% (2/10) |
+| **Model C: Isolation Forest (Tuned, `pos_cat_robust_z`)** | **0.6304** | **0.8286** | **0.7160** | **0.9839** | **0.6120** | 297.98 ms | **100.0% (10/10)** |
 
-#### Anomaly Type Detection Breakdown:
-- **Global Amount Spikes ($N=10$)**: Isolation Forest (100%), Z-Score (100%), LOF (0%).
-- **Category-Relative Spikes ($N=10$)**: Isolation Forest (**100%**), Z-Score (40%), LOF (0%).
-- **Temporal Anomalies ($N=8$)**: Isolation Forest (**37.5%**), LOF (50%), Z-Score (0%).
-- **Velocity Spikes ($N=7$)**: Isolation Forest (**100%**), LOF (28.6%), Z-Score (42.9%).
+*(Held-out 10-seed VAL `10..19` at `contamination=0.065`: **F1 = 0.7382 ± 0.017**, P = **0.6500**, R = **0.8543**, ROC-AUC = **0.9842**, PR-AUC = **0.6051**.)*
+
+#### Anomaly Type Detection Breakdown (`seed=42`):
+- **Global Amount Spikes ($N=10$)**: Isolation Forest (**100%**), Z-Score (100%), LOF (10%).
+- **Category-Relative Spikes ($N=10$)**: Isolation Forest Tuned (**100%**), Baseline (20%), Z-Score (30%), LOF (10%).
+- **Temporal Anomalies ($N=8$)**: Isolation Forest Tuned (**62.5%**), Baseline (25%), Z-Score (37.5%), LOF (12.5%).
+- **Multivariate Pattern ($N=7$)**: Isolation Forest Baseline (**100%**), Tuned (57.1%), Z-Score (0%), LOF (0%).
 
 ### 6.3 Mathematical Formulation & Justification
 Isolation Forest isolates anomalies instead of profiling normal points. Because outliers are few and attribute-different, they are isolated close to the root of randomized binary trees:
@@ -294,15 +296,14 @@ $$c(n) = 2 \ln(n - 1) + 0.5772156649 - \frac{2(n - 1)}{n}$$
 - When $\mathbb{E}(h(x)) \to n - 1$, score $s \to 0$ (Normal transaction).
 
 #### Feature Engineering in Tuned Isolation Forest:
-1. `amount`: Absolute expenditure magnitude.
-2. `cat_ratio`: Ratio of transaction amount to category median $\frac{\text{amount}}{\text{median}_{\text{cat}} + 1.0}$ (enables 100% recall on category-relative spikes).
-3. `log_amount`: Log-transformed amount $\ln(1 + \text{amount})$ to compress right-skewed fat tails.
-4. `day_of_week` & `is_weekend`: Captures temporal spending habits.
+1. `amount`: Absolute expenditure magnitude (captures global extreme spikes).
+2. `pos_cat_robust_z`: One-sided upper-tail log-space MAD robust z-score within each category (smoothed toward global MAD when `count < 5`, clamped at `0.0`). Replaces arbitrary `LabelEncoder` ordering and prevents tiny-category ratio blowups.
+*(Note: `cat_ratio` is computed strictly for human-readable reason text in API responses.)*
 
 ### 6.4 Why Not Deep Learning Autoencoders?
 1. **Sample Volume Demands**: Autoencoders require tens of thousands of nominal transactions to train an encoder-decoder bottleneck. Bank statements with 500–1,000 transactions cause autoencoders to overfit and reconstruct anomalies with low reconstruction error.
 2. **Reconstruction Threshold Instability**: In non-stationary consumer spending, normal monthly variances cause static MSE reconstruction thresholds to either trigger false alarm storms or miss true outliers.
-3. **Compute & Cold Start**: Isolation Forest fits 100 trees and scores 700 transactions in **~158 ms** on CPU without PyTorch/TensorFlow dependencies.
+3. **Compute & Cold Start**: Isolation Forest fits 200 trees and scores 696 transactions in **~298 ms** on CPU without PyTorch/TensorFlow dependencies.
 
 ---
 
@@ -463,7 +464,7 @@ The FastAPI backend instantiates a request-scoped Supabase client that injects t
 ### Domain 3: Time-Series Forecasting
 #### Q4: "Why choose Facebook Prophet over SARIMA, Holt-Winters, or LSTM for expense forecasting?"
 > *"We implemented and benchmarked all four models across our 19-month bank statement dataset:
-> 1. **Honest audit beat overfitting**: Tuning Prophet (`yearly_seasonality=6`) lowered WAPE from 84.30% to 41.74%, *but* comparing against a 1-line **Seasonal Naive (`y_{t-12}`)** baseline showed Seasonal Naive actually won at **40.70% WAPE** (MAE ₹15,343) because ~11 Fourier terms on 12–18 rows simply memorized last year and collapsed interval coverage. So production gates Prophet yearly seasonality to `>= 24` months, routes 12–23m continuous series to Seasonal Naive (`confidence="low"`), and routes sparse series to Hurdle (`p × median`).
+> 1. **Honest baseline selection**: A 1-line **Seasonal Naive (`y_{t-12}`)** baseline achieved **40.70% WAPE** (MAE ₹15,343) on `total`, outperforming Expanding Median (`90.87%`), Holt-Winters (`103.48%`), and SARIMA (`113.75%`). Production gates Prophet yearly seasonality to `>= 24` months, routes 12–23m continuous series to Seasonal Naive (`confidence="low"`), and routes sparse series to Hurdle (`p × median`).
 > 2. **Native Bayesian Uncertainty Intervals**: Unlike SARIMA or Holt-Winters, Prophet generates credible intervals (`yhat_lower`, `yhat_upper`), which are essential for showing users optimistic and pessimistic budget ranges.
 > 3. **Non-Negative Bounds**: Standard ARIMA models projected negative spending during downtrends, which is mathematically invalid for expense ledgers.
 > 4. **Why not LSTM?** Our time series has 19 monthly observations. LSTMs require thousands of sequential steps to tune weights; training an LSTM on $N=19$ leads to severe overfitting and lacks uncertainty quantification."*
@@ -473,9 +474,9 @@ The FastAPI backend instantiates a request-scoped Supabase client that injects t
 ### Domain 4: Anomaly Detection
 #### Q5: "Why did you choose Isolation Forest over Local Outlier Factor (LOF) and Z-Score/IQR?"
 > *"We benchmarked all models on 696 real statement debits with 35 calibrated anomaly injections:
-> 1. **Isolation Forest achieved F1 = 0.7407 and ROC-AUC = 0.9804**, compared to F1 = 0.4857 for Z-Score and F1 = 0.1714 for LOF.
-> 2. **Category-Relative Spikes**: Isolation Forest achieved **100% recall (10/10)** on subtle within-category surges (e.g., ₹4,000 dinner in an account averaging ₹300 for dining). Z-Score caught only 40% because the absolute amount was low, and LOF caught 0% due to density distortions between categories.
-> 3. **Sub-linear Isolation Time**: Tree isolation runs in $O(\log n)$ path length without calculating pairwise distance matrices, scoring 700 transactions in **158 ms** on CPU.
+> 1. **Tuned Isolation Forest (`[amount, pos_cat_robust_z]`) achieved F1 = 0.7160, PR-AUC = 0.6120, and ROC-AUC = 0.9839** on `seed=42` (**F1 = 0.7382 ± 0.017**, PR-AUC = **0.6051** across 10 held-out seeds), compared to F1 = 0.6000 baseline Isolation Forest, F1 = 0.4571 Z-Score, and F1 = 0.0857 LOF.
+> 2. **Category-Relative Spikes**: Tuned Isolation Forest achieved **100% recall (10/10)** on subtle within-category surges using `pos_cat_robust_z` (log-space MAD robust z-score, clamped at `0.0`). Z-Score caught 30% and LOF caught 10%.
+> 3. **Sub-linear Isolation Time**: Scores 696 transactions in **~298 ms** on CPU (`n_estimators=200`).
 > 4. **Why not Autoencoders?** Autoencoders require $10^4+$ records to train a reconstruction bottleneck; on 700 transactions, they overfit. Furthermore, non-stationary spending creates reconstruction threshold instability."*
 
 ---
@@ -515,9 +516,9 @@ The FastAPI backend instantiates a request-scoped Supabase client that injects t
 │   │   ├── SARIMA: WAPE = 113.75%, MAE = ₹42,885.51 (+29.45% error)                      │
 │   │   └── Key Advantage: Native Bayesian uncertainty bounds (yhat_lower, yhat_upper)   │
 │   └── Anomaly Detection (Tuned Isolation Forest vs LOF vs Z-Score):                     │
-│       ├── Isolation Forest Tuned: F1 = 0.7407, Recall = 85.71%, ROC-AUC = 0.9804       │
-│       ├── Z-Score / IQR: F1 = 0.4857 (Misses category-relative & temporal anomalies)   │
-│       ├── Local Outlier Factor: F1 = 0.1714 (Fails due to category density differences) │
+│       ├── IsoForest Tuned: F1 = 0.7160 s42 (0.7382 10-seed VAL), PR-AUC = 0.6120     │
+│       ├── Z-Score / IQR: F1 = 0.4571 (Misses category-relative & multivariate)        │
+│       ├── Local Outlier Factor: F1 = 0.0857 (Fails due to density collapse)           │
 │       └── Category-Relative Spike Recall: 100% (10/10 detected by Isolation Forest)     │
 │                                                                                         │
 │ • ARCHITECTURE & ENGINEERING DECISIONS:                                                 │

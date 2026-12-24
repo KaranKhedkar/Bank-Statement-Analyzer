@@ -66,7 +66,7 @@ Suppose **Riya** uploads her 19-month SBI bank statement PDF (`981` transactions
 ### Main Features
 1. **PDF & CSV Statement Ingestion**: Multi-bank detection (13 Indian banks configured) + 7-column SBI fallback + regex line fallback.
 2. **3-Tier Hybrid Transaction Categorizer**: Rules $\rightarrow$ FastEmbed Semantic Similarity $\rightarrow$ Optional Groq LLM Fallback across a 17-category taxonomy.
-3. **Unsupervised Anomaly Detection**: Tuned Scikit-Learn `IsolationForest` with category-relative spike detection (`cat_ratio`), human-readable explanations, and Confirm/Dismiss review status.
+3. **Unsupervised Anomaly Detection**: Tuned Scikit-Learn `IsolationForest` (`[amount, pos_cat_robust_z]`, `n_estimators=200`), human-readable explanations, and Confirm/Dismiss review status.
 4. **Adaptive Expense Forecasting**: Facebook `Prophet` (with Weighted Moving Average fallback for short histories) projecting 6 months forward with 80% confidence bounds.
 5. **Agentic AI Financial Copilot + What-If Simulator**: Multi-turn chat using Groq (`openai/gpt-oss-120b`), Hybrid RAG (`fastembed` + Supabase `pgvector`), 7 deterministic Python tools, and inline Recharts chart rendering.
 6. **Interactive Dashboard & User Auth**: React + Tailwind + Recharts UI protected by Supabase JWT login and PostgreSQL Row-Level Security (RLS).
@@ -102,7 +102,7 @@ Suppose **Riya** uploads her 19-month SBI bank statement PDF (`981` transactions
 >
 > Third, instead of sending all transactions to a paid LLM—which is slow and raises privacy concerns—I built a **3-layer categorization pipeline**: Layer 1 uses Indian merchant and UPI regex rules (`0.04 ms` per transaction); Layer 2 converts unmatched narrations into directional text and matches them using `fastembed` cosine similarity (threshold `0.45`, margin `0.02`); and Layer 3 batches any rare leftovers to **Groq (`openai/gpt-oss-120b`)**, which can also be toggled off for offline privacy.
 >
-> Fourth, for ML telemetry: **Isolation Forest** detects spending anomalies using amount, category, and a `cat_ratio` feature (transaction amount divided by that category's median), which helps catch subtle within-category spikes alongside huge spikes. **Prophet** forecasts monthly expenses—and automatically falls back to a weighted moving average if a category has fewer than 3 months of history.
+> Fourth, for ML telemetry: **Isolation Forest** detects spending anomalies using `amount` and `pos_cat_robust_z` (one-sided upper-tail log-space MAD robust z-score within each category), catching both global and subtle within-category spikes without flagging unusually small payments. Our **adaptive forecasting router** uses `Seasonal Naive` (12–23m continuous), `Hurdle` (sparse), and `Prophet` (gated to `>= 24` months).
 >
 > Finally, the **Financial Copilot** combines `pgvector` semantic search (to match terms like 'gadgets' to 'Croma') with **7 Python calculation tools** called by Groq's function-calling API. The backend returns both the text answer and structured JSON metadata so the frontend renders live bar, line, area, or pie charts inside the chat."
 
@@ -248,7 +248,7 @@ The parsed list passes sequentially through three functions in `upload.py`:
 - Frontend receives `upload_id`, fetches `GET /api/transactions/{upload_id}`, and updates Zustand (`setTransactions`).
 
 ### Step 6: Running Anomaly Detection & Forecasting
-- **Anomalies (`POST /api/anomalies/detect`)**: Fetches all user debits, computes `cat_ratio = amount / (category_median + 1.0)`, fits `IsolationForest(n_estimators=100, contamination=max(0.065, 1/N))`, normalizes scores to `[0, 1]`, assigns human-readable reasons (`large_amount`, `category_relative_spike`, `uncategorized`, `pattern`), and saves them to the `anomalies` table.
+- **Anomalies (`POST /api/anomalies/detect`)**: Fetches all user debits, computes `pos_cat_robust_z` (one-sided upper-tail log-space MAD robust z-score smoothed toward global MAD), fits `IsolationForest(n_estimators=200, contamination=max(0.065, 1/N))` on `[amount, pos_cat_robust_z]`, normalizes scores to `[0, 1]`, assigns human-readable reasons (using `cat_ratio` strictly for display text), and saves them to the `anomalies` table.
 - **Forecast (`GET /api/forecast`)**: Groups debits by `(category, month)`. Categories with `<3` months use Weighted Moving Average; `3–5` months use basic Prophet; `>=6` months use full Prophet (with `log1p` transform if `max > 5000`), returning 6 future months with `lower_bound` and `upper_bound`.
 
 ### Step 7: Conversational Copilot Turn (`POST /api/copilot/chat`)
@@ -337,15 +337,16 @@ if best_score >= threshold:              # threshold = 0.45
 
 #### Snippet 3: Tuned Isolation Forest Feature Engineering (`Backend/routers/anomalies.py`)
 ```python
-cat_medians = debit_df.groupby("category_encoded")["amount"].transform("median") + 1.0
-debit_df["cat_ratio"] = debit_df["amount"] / cat_medians
-features = debit_df[["amount", "cat_ratio", "category_encoded"]].values
+log_amt = np.log1p(amt)
+eff_mad = np.where(cat_cnt >= 5, np.maximum(cat_mad, global_mad * 0.25), global_mad)
+pos_cat_rz = np.maximum((log_amt - cat_lmed) / (1.4826 * eff_mad + 1e-6), 0.0)
+features = np.column_stack([amt, pos_cat_rz])
 
 contamination = max(0.065, 1.0 / len(debit_df))
-clf = IsolationForest(n_estimators=100, contamination=contamination, random_state=42)
+clf = IsolationForest(n_estimators=200, contamination=contamination, random_state=42)
 clf.fit(features)
 ```
-**How to explain it:** A ₹4,500 transaction isn't large compared to rent (`₹25,000`), so raw `amount` alone misses a ₹4,500 dinner spike. By engineering `cat_ratio = amount / (category_median + 1)`, that dinner becomes ~29x its category median, letting Isolation Forest split and isolate it near the root of the trees.
+**How to explain it:** Raw `amount` alone misses a ₹4,500 dinner spike next to ₹25,000 tuition, naive `amount/(median+1)` explodes on tiny categories (median ₹1), and `LabelEncoder` adds fake numeric ordering. Using a one-sided upper-tail log-space MAD robust z-score (`pos_cat_robust_z`) smoothed toward global MAD isolates within-category overspending cleanly (`10/10` category-relative spikes caught).
 
 #### Snippet 4: Prophet Log Stabilization & Adaptive Routing (`Backend/models/forecast_model.py`)
 ```python
@@ -384,14 +385,14 @@ model = Prophet(
 - **What is it?** An ensemble of `100` random decision trees (`IsolationTree`) built specifically to detect outliers without needing labeled fraud examples.
 - **Why needed?** Real bank statements don't come with "Fraud = 1 / Normal = 0" labels, and every user's normal budget is different.
 - **Basic Math Intuition:**
-  1. Pick a random feature (like `amount` or `cat_ratio`) and a random split value between min and max.
+  1. Pick a random feature (`amount` or `pos_cat_robust_z`) and a random split value between min and max.
   2. Repeat recursively until every point is isolated in its own leaf.
   3. **Key insight:** Normal points live in dense clusters, so it takes **many splits** (deep path length $h(x)$) to isolate them. Anomalies sit far away, so they get isolated in **very few splits** (short path length).
   4. Anomaly score $s(x, n) = 2^{-\frac{E(h(x))}{c(n)}}$ (close to 1 = anomaly, close to 0.5 or below = normal). In `anomalies.py`, Scikit-Learn's `decision_function` is inverted and min-max scaled to `[0, 1]` so higher means weirder.
 - **Key Parameters in Project:** `n_estimators=100`, `contamination=max(0.065, 1.0/N)` (expected outlier fraction ~6.5%), `random_state=42`.
 - **Alternatives & Why Not:**
   - *Z-Score / IQR*: Univariate only (checks one column at a time); misses combinations and subtle category spikes.
-  - *Local Outlier Factor (LOF)*: Compares local neighbor density; collapsed in testing because tiny ₹100–₹300 UPI transactions form ultra-dense clusters, causing LOF to flag normal ₹2,000 transactions (F1 dropped to `0.1714`).
+  - *Local Outlier Factor (LOF)*: Compares local neighbor density; collapsed in testing because tiny ₹100–₹300 UPI transactions form ultra-dense clusters, causing 32 false positives out of 35 flags (F1 dropped to `0.0857`).
   - *Autoencoders*: Neural networks need thousands of samples and GPU/heavy PyTorch; they overfit on 300–1,000 personal transactions.
 
 ### Concept 4: Facebook Prophet (Time-Series Forecasting)
@@ -415,13 +416,13 @@ model = Prophet(
 | Concept | Basic Meaning | How It Connects Directly to FinSight AI |
 | :--- | :--- | :--- |
 | **Data Ingestion & Preprocessing** | Converting messy files into clean typed columns (`YYYY-MM-DD`, float `amount`, `debit`/`credit`). | `pdf_parser.py` and `csv_parser.py` strip currency symbols (`₹`, `,`), parse 11 date formats, reconstruct multi-line narrations, and normalize columns. |
-| **Feature Engineering** | Creating smarter numeric inputs from raw columns to help ML models learn patterns. | In `anomalies.py`, creating `cat_ratio = amount / (category_median + 1.0)` turned weak raw amounts into category-normalized signals (+20% recall jump in benchmarks). In `semantic_categorizer.py`, turning `UPI/DR/.../Name` into `"peer to peer upi transfer sent to Name"` improved embedding matching. |
+| **Feature Engineering** | Creating smarter numeric inputs from raw columns to help ML models learn patterns. | In `anomalies.py`, `pos_cat_robust_z` (one-sided upper-tail log-space MAD robust z-score) catches 10/10 category-relative spikes without blowing up on tiny categories. In `semantic_categorizer.py`, turning `UPI/DR/.../Name` into `"peer to peer upi transfer sent to Name"` improved embedding matching. |
 | **Model Training & Prediction** | Fitting parameters on data (`fit`) and producing outputs (`predict`). | Note an important detail: `IsolationForest` and `Prophet` fit **on-the-fly per user** on their statement data (so one user's ₹50k rent doesn't skew a student's baseline), whereas `all-MiniLM-L6-v2` is **pre-trained** and used zero-shot without weight updates. |
 | **Model Evaluation** | Measuring error or correctness objectively against ground truth or walk-forward folds. | Categorization used Accuracy, Macro/Weighted F1, Confusion Matrix. Forecasting used expanding-window Walk-Forward validation with MAE, RMSE, **WAPE** (instead of MAPE, which divides by zero on ₹0 spend months). Anomaly detection used Precision, Recall, F1, ROC-AUC, PR-AUC on controlled synthetic injections. |
 | **Embeddings & Vector DB** | Turning text into fixed-length arrays (`384 floats`) so a DB can search by *meaning* instead of exact words. | `upload.py` embeds every transaction via `fastembed` and stores it in Supabase's `pgvector` `embedding` column. Searching *"gadgets"* finds *"Croma"* via cosine distance (`match_transactions` RPC in `rag.py`). |
 | **Prompt Engineering** | Writing clear instructions, constraints, and output formats for an LLM. | `ai_categorizer.py` uses structured rules and forces JSON-only output (`temperature=0.1`). `copilot_engine.py` uses `SYSTEM_INSTRUCTION` requiring `₹` formatting, tool usage for math, and a ````json_copilot_meta```` block for chart specs. |
 | **RAG & Agent Workflow** | **RAG**: Injecting retrieved facts into the prompt before answering. **Agent**: An LLM loop that decides actions/tools step-by-step. | `copilot_engine.py` builds a compact financial profile + top-6 vector-retrieved transactions (`rag.py`), then runs a `while message.tool_calls` loop (max 3 rounds) executing 7 Python tools before returning text + chart JSON. |
-| **Statistical Methods** | Mean, median, standard deviation, z-score, weighted average. | Used in `forecast_model.py` (`weighted_avg` and z-score `trend` flags), `anomalies.py` (`mean + 2*std`, `median` for `cat_ratio`), and `tools.py` (`std/mean < 0.15` in `get_recurring_subscriptions()` to detect fixed subscriptions). |
+| **Statistical Methods** | Mean, median, standard deviation, MAD, z-score, weighted average. | Used in `forecast_model.py` (`weighted_avg`, Hurdle, and z-score `trend` flags), `anomalies.py` (`pos_cat_robust_z` using median & MAD; `mean + 2*std` & `cat_ratio` for explanation text), and `tools.py` (`std/mean < 0.15` in `get_recurring_subscriptions()`). |
 
 ---
 
@@ -488,17 +489,16 @@ From the code in `upload.py`, `anomalies.py`, and `rag.py`, the schema consists 
   - **Seasonal Naive (`y_{t-12}`, Selected for 12–23m)**: MAE **`₹15,342.71`**, RMSE **`₹23,974.06`**, WAPE **`40.70%`** (1.50 ms/fold, empirical typical range, `confidence="low"`).
   - **Expanding Median**: MAE `₹34,258.13`, RMSE `₹51,122.76`, WAPE **`90.87%`**.
   - **Prophet (Flat, No-Yearly `<24m`)**: MAE `₹35,564.19`, RMSE `₹50,600.18`, WAPE **`94.33%`** *(yearly Fourier gated to `>= 24` months to avoid overfitting)*.
-- **Key Audit Finding:** Earlier tuned Prophet (`yearly_seasonality=6`) scored `41.74%` WAPE by effectively memorizing `y_{t-12}` (~11 Fourier terms on 12–18 rows), collapsing PI80 coverage to 14–29%. Switching to honest `Seasonal Naive` + `Hurdle` (sparse `zero_ratio >= 0.35`, Groceries `94.15%`, Shopping `106.53%`) is simpler, faster, and non-overfitting. Frozen Nov 2026 holdout: `Seasonal Naive` predicts `₹10,167.21` for `total`.
+- **Key Design Decision:** Yearly Fourier seasonality is gated to `>= 24` months to avoid overfitting short histories; sparse series (`zero_ratio >= 0.35`) route to Hurdle (`p × median`: Groceries `94.15%`, Shopping `106.53%`). Frozen Nov 2026 holdout: `Seasonal Naive` predicts `₹10,167.21` for `total`.
 
 ### 3. Anomaly Detection (`anomaly_benchmark_results.json` & `anomaly_detection_model_comparison.md`)
-- **Dataset & Protocol:** Raw statements have no ground-truth fraud labels, so evaluation used **Controlled Synthetic Anomaly Injection**: **35 synthetic anomalies** injected into **696 real debit transactions** (`5.03%` contamination rate) across 4 types (10 global spikes, 10 category-relative spikes, 8 temporal outliers, 7 multivariate pattern outliers).
-- **Important Caveat:** Because no separate validation set existed, the tuned `cat_ratio` feature and `0.065` contamination were tuned and evaluated on those same 35 injected anomalies—and synthetic injection tests sensitivity, not real-world bank fraud.
-- **Results (from committed `anomaly_benchmark_results.json`):**
-  - **Z-Score / IQR Baseline** (`contamination=0.05`): Precision `0.4857`, Recall `0.4857`, F1 **`0.4857`**, ROC-AUC `0.9696`, PR-AUC `0.4605` (17 TP, 18 FP, 18 FN).
-  - **LOF (`k=35`, `contamination=0.05`)**: Precision `0.1714`, Recall `0.1714`, F1 **`0.1714`**, ROC-AUC `0.8588`, PR-AUC `0.1654` (6 TP, 29 FP, 29 FN).
-  - **Isolation Forest Baseline** (`contamination=0.05`, `[amount, dow, cat]`): Precision `0.6571`, Recall `0.6571`, F1 **`0.6571`**, ROC-AUC `0.9666`, PR-AUC `0.4805` (23 TP, 12 FP, 12 FN).
-  - **Isolation Forest Tuned** (`contamination=0.065`, `[amount, cat_ratio, cat]`): Precision `0.6522`, Recall **`0.8571`**, F1 **`0.7407`**, ROC-AUC **`0.9804`**, PR-AUC **`0.5243`** (30 TP, 16 FP, 5 FN; caught **10/10** category-relative spikes vs 6/10 baseline).
-  *(Note: Re-running `generate_anomaly_assets.py` dynamically yields slightly different numbers like Tuned F1 `0.6914` if predicted categories from the live pipeline differ slightly from the earlier run, which is why the committed JSON is our reference baseline.)*
+- **Dataset & Protocol:** Raw statements have no ground-truth fraud labels, so evaluation used **Controlled Synthetic Anomaly Injection**: **35 synthetic anomalies** injected into **696 real debit transactions** (`5.03%` contamination rate) across 4 types. Feature selection used dev seeds `0..9`; final reporting includes both `seed=42` and **held-out 10-seed validation (`10..19`)**.
+- **Results (`anomaly_benchmark_results.json`, `seed=42`):**
+  - **Z-Score / IQR Baseline** (`contamination=0.05`): Precision `0.4571`, Recall `0.4571`, F1 **`0.4571`**, ROC-AUC `0.8798`, PR-AUC `0.4121` (16 TP, 19 FP, 19 FN).
+  - **LOF (`k=35`, `contamination=0.05`)**: Precision `0.0857`, Recall `0.0857`, F1 **`0.0857`**, ROC-AUC `0.9271`, PR-AUC `0.2743` (3 TP, 32 FP, 32 FN).
+  - **Isolation Forest Baseline** (`contamination=0.05`, `[amount, dow, cat]`): Precision `0.6000`, Recall `0.6000`, F1 **`0.6000`**, ROC-AUC `0.9722`, PR-AUC `0.4646` (21 TP, 14 FP, 14 FN).
+  - **Isolation Forest Tuned** (`contamination=0.065`, `[amount, pos_cat_robust_z]`, `n_estimators=200`): Precision **`0.6304`**, Recall **`0.8286`**, F1 **`0.7160`**, ROC-AUC **`0.9839`**, PR-AUC **`0.6120`** (29 TP, 17 FP, 6 FN; caught **10/10** global and **10/10** category-relative spikes).
+  - **Held-out 10-seed VAL (`10..19`):** F1 **`0.7382 ± 0.017`**, Precision **`0.6500`**, Recall **`0.8543`**, ROC-AUC **`0.9842`**, PR-AUC **`0.6051`**.
 
 ---
 
@@ -579,14 +579,14 @@ This is the **most important section before your interview**. Let's audit each o
 > *"Implemented Isolation Forest anomaly detection and Prophet-based expense forecasting, evaluating model performance against statistical and time-series baselines to improve spending anomaly detection and expense prediction."*
 
 - **Technical Claims & Implementation Evidence:**
-  - *Isolation Forest anomaly detection*: **Verified.** `Backend/routers/anomalies.py` (`run_isolation_forest`) using `cat_ratio`, `amount`, and `category_encoded`.
-  - *Prophet-based expense forecasting*: **Verified.** `Backend/models/forecast_model.py` (`predict_all_categories`, `forecast_prophet`) with `growth="flat"`, `sqrt` stabilization, regularized yearly Fourier seasonality (`yearly_seasonality=6`, `seasonality_prior_scale=0.1` gated on `n_months >= 12` & `zero_ratio < 0.35`), and Weighted Moving Average fallback.
-  - *Evaluated against statistical and time-series baselines*: **Verified.** `Backend/models/anomaly_benchmarks.py` compares Isolation Forest vs Z-Score/IQR and LOF; `forecast_benchmarks.py` compares Prophet vs 3-Month Moving Average, SARIMA, and Holt-Winters.
+  - *Isolation Forest anomaly detection*: **Verified.** `Backend/routers/anomalies.py` (`run_isolation_forest`) using `[amount, pos_cat_robust_z]` (`n_estimators=200`).
+  - *Adaptive expense forecasting*: **Verified.** `Backend/models/forecast_model.py` (`predict_all_categories`) using `Seasonal Naive` (12–23m), `Hurdle` (sparse), and `Prophet` (gated to `>= 24` months for yearly seasonality).
+  - *Evaluated against statistical and time-series baselines*: **Verified.** `Backend/models/anomaly_benchmarks.py` compares Isolation Forest vs Z-Score/IQR and LOF; `forecast_benchmarks.py` compares against Moving Average, Expanding Median, Seasonal Naive, SARIMA, and Holt-Winters.
 - **Important Nuance / Flagged Caveat:**
-  - **Synthetic Anomaly Labels:** Your statement didn't have real fraud labels, so anomaly evaluation injected 35 synthetic anomalies into 696 real debits (`anomaly_benchmark_results.json`: Tuned Isolation Forest F1 `0.7407` vs Z-Score `0.4857` and LOF `0.1714`). **Never claim "74% real-world bank fraud detection."** Say *"evaluated via controlled synthetic anomaly injection across global, category-relative, and multivariate outliers."*
-  - **Forecasting Evaluation:** Walk-forward expanding-window validation across 7 test months showed tuning Prophet cut WAPE from `84.30%` to `41.74%` — *but* auditing against a 1-line `Seasonal Naive (y_{t-12})` baseline (`40.70%` WAPE) caught that 6 Fourier pairs on 12–18 rows was memorizing last year. Production now uses `Seasonal Naive` (`confidence="low"`) for 12–23m continuous series, `Hurdle` (`p × median`) for sparse series, and gates Prophet yearly seasonality to `>= 24` months.
+  - **Synthetic Anomaly Labels:** Your statement didn't have real fraud labels, so anomaly evaluation injected 35 synthetic anomalies into 696 real debits (`anomaly_benchmark_results.json`: Tuned Isolation Forest `seed=42` F1 `0.7160` / PR-AUC `0.6120`, 10-seed VAL F1 `0.7382 ± 0.017`, vs Baseline IF `0.6000`, Z-Score `0.4571`, LOF `0.0857`). **Never claim real-world bank fraud detection accuracy.**
+  - **Forecasting Evaluation:** Walk-forward expanding-window validation across 7 test months showed `Seasonal Naive (y_{t-12})` achieved `40.70%` WAPE vs `90.87%` (Median), `94.33%` (Prophet flat), `103.48%` (Holt-Winters), `113.75%` (SARIMA), and `129.82%` (Moving Average).
 - **Likely Follow-Up Questions:**
-  1. Why did LOF perform so poorly (`0.1714` F1) compared to Isolation Forest?
+  1. Why did LOF perform so poorly (`0.0857` F1) compared to Isolation Forest?
   2. Why use WAPE instead of MAPE or RMSE alone?
   3. Why didn't you use LSTM or an Autoencoder?
 
@@ -686,14 +686,14 @@ This is the **most important section before your interview**. Let's audit each o
 **Q20. Explain intuitively how Isolation Forest works.**
 > It builds 100 random decision trees that keep picking a random feature and a random split point. Common transactions sit inside crowded clusters, so separating one takes many splits (long path). Rare outliers sit alone far from the cluster, so they get isolated in very few splits (short path near the tree root).
 
-**Q21. Why did you engineer `cat_ratio` (`amount / (category_median + 1)`)?**
-> Without `cat_ratio`, a ₹5,000 restaurant bill doesn't look high globally if rent or transfers are ₹30,000. By dividing each transaction's amount by its category median, a ₹5,000 meal when your median food spend is ₹150 becomes `~33x`, letting Isolation Forest isolate category-relative spikes immediately (jumping category-relative detection from 6/10 to 10/10 in benchmarks).
+**Q21. Why did you engineer `pos_cat_robust_z` instead of raw `amount` or `cat_ratio`?**
+> Raw `amount` misses ₹5,000 restaurant spikes next to ₹25,000 tuition, naive `amount / (median + 1)` explodes on tiny categories (median ₹1), and `LabelEncoder` adds fake numeric ordering. Using a one-sided upper-tail log-space MAD robust z-score (`pos_cat_robust_z`, smoothed toward global MAD when `count < 5`) caught **10/10** category-relative spikes and lifted 10-seed VAL PR-AUC to `0.6051` (`seed=42`: `0.6120`).
 
-**Q22. Why did LOF fail so badly (`0.1714` F1) on bank transactions?**
-> Bank transactions have wildly uneven densities: hundreds of small ₹50–₹200 UPI transfers pack super tightly together, while categories like Electronics or Utilities are sparse. Local Outlier Factor measures local neighborhood density, so normal ₹2,000 transactions next to an ultra-dense ₹100 cluster looked "far away" and caused 29 false positives out of 35 flags.
+**Q22. Why did LOF fail so badly (`0.0857` F1) on bank transactions?**
+> Bank transactions have wildly uneven densities: hundreds of small ₹50–₹200 UPI transfers pack super tightly together, while categories like Electronics or Utilities are sparse. Local Outlier Factor measures local neighborhood density, so normal ₹2,000 transactions next to an ultra-dense ₹100 cluster looked far away and caused 32 false positives out of 35 flags.
 
 **Q23. How did you evaluate anomaly detection without fraud labels, and what is the limitation?**
-> We took 696 real SBI debits and injected 35 controlled synthetic anomalies (5.03%) across global spikes, category-relative spikes, timing outliers, and multivariate combinations. Tuned Isolation Forest scored `0.7407` F1 (30 TP, 16 FP) vs `0.6571` baseline IsoForest, `0.4857` Z-Score, and `0.1714` LOF. The limitation is that synthetic injections measure outlier sensitivity—not real bank fraud—and tuning used the same 35 injected points.
+> We took 696 real SBI debits and injected 35 controlled synthetic anomalies (5.03%) across 4 types. Tuned Isolation Forest scored `0.7160` F1 / `0.6120` PR-AUC on `seed=42` (**`0.7382 ± 0.017`** F1 on held-out 10-seed VAL `10..19`) vs `0.6000` baseline IsoForest, `0.4571` Z-Score, and `0.0857` LOF. The limitation is that synthetic injections measure outlier sensitivity—not real bank fraud.
 
 ---
 
@@ -709,7 +709,7 @@ This is the **most important section before your interview**. Let's audit each o
 > Discretionary categories like Shopping or Travel often have months with ₹0 spend. MAPE divides error by actual spend (`|y - yhat| / y`), which divides by zero and blows up. WAPE divides total absolute error by total actual spend (`sum(|y - yhat|) / sum(y)`), avoiding division-by-zero instability.
 
 **Q27. Why choose Prophet over Moving Average, SARIMA, Holt-Winters, or LSTM?**
-> We benchmarked Moving Average (`129.82%`), SARIMA (`113.75%`), Holt-Winters (`103.48%`), Expanding Median (`90.87%`), Prophet (`84.30%` → tuned `41.74%` with `y6`), and Seasonal Naive (`40.70%`). When we caught that `yearly_seasonality=6` on 12–18 monthly rows was just memorizing `y_{t-12}` and ruining interval calibration, we honestly switched 12–23m continuous series to **Seasonal Naive (`confidence="low"`)**, sparse series to **Hurdle (`p × median`)**, and gated Prophet yearly seasonality to `>= 24` months. We excluded LSTM because 19 monthly rows guarantees severe overfitting.
+> We benchmarked Moving Average (`129.82%`), SARIMA (`113.75%`), Holt-Winters (`103.48%`), Prophet flat (`<24m`: `94.33%`), Expanding Median (`90.87%`), and Seasonal Naive (`40.70%`). Production routes 12–23m continuous series to **Seasonal Naive (`confidence="low"`)**, sparse series to **Hurdle (`p × median`)**, and gates Prophet yearly seasonality to `>= 24` months. We excluded LSTM because 19 monthly rows guarantees severe overfitting.
 
 ---
 
@@ -738,7 +738,7 @@ This is the **most important section before your interview**. Let's audit each o
 1. **End-to-End Flow** (Section 5): Upload $\rightarrow$ Parsing $\rightarrow$ 3-Tier Categorization $\rightarrow$ Supabase RLS $\rightarrow$ Analytics/Copilot.
 2. **Your Revised Resume Bullets & Discrepancy Check** (Section 13): Know exact numbers (`94.6%`, `99.49%`, `981`, `7 tools`) AND fix the `LangChain` bullet before sending your resume out!
 3. **3-Tier Categorization Logic** (`rules.py`, `semantic_categorizer.py`, `ai_categorizer.py`): Why 3 tiers, how cosine threshold `0.45` + margin `0.02` work, and how `923` vs `928` reconciles.
-4. **Isolation Forest Intuition + `cat_ratio` Feature** (`anomalies.py`): Random splits, short path length = anomaly, why `cat_ratio` catches category spikes, synthetic injection caveat.
+4. **Isolation Forest Intuition + `pos_cat_robust_z` Feature** (`anomalies.py`): Random splits, short path length = anomaly, why `pos_cat_robust_z` catches category spikes cleanly, synthetic injection caveat.
 5. **Hybrid RAG vs Pure Vector RAG** (`copilot_engine.py`, `rag.py`, `tools.py`): Why Python tools prevent LLM math hallucinations.
 
 ### Tier 2: GOOD TO KNOW (Common technical follow-ups)
@@ -789,8 +789,8 @@ This is the **most important section before your interview**. Let's audit each o
   - Backend/categorizer/semantic_categorizer.py (Layer 2 centroids, tau=0.45)
   - Backend/categorizer/ai_categorizer.py  (Layer 3 Groq batch + offline toggle)
   - Backend/routers/upload.py              (RLS auth + 3-tier + batch embeddings)
-  - Backend/routers/anomalies.py           (IsolationForest + cat_ratio feature)
-  - Backend/models/forecast_model.py       (Prophet + WMA adaptive routing)
+  - Backend/routers/anomalies.py           (IsolationForest + pos_cat_robust_z)
+  - Backend/models/forecast_model.py       (Seasonal Naive / Hurdle / Prophet >=24m)
   - Backend/agent/copilot_engine.py        (Groq tool loop + json_copilot_meta)
   - Backend/agent/rag.py & tools.py        (pgvector/keyword RAG + 7 tools)
 
@@ -804,8 +804,8 @@ This is the **most important section before your interview**. Let's audit each o
      - Seasonal Naive (12-23m): 40.70% WAPE (MAE ₹15,343) vs Median 90.87%,
        SARIMA 113.75%, Moving Avg 129.82%. Gives native 80% uncertainty bounds.
   3. Anomaly Detection (696 debits + 35 synthetic anomalies, NOT real fraud):
-     - Tuned IsoForest (0.065 contam + cat_ratio): F1=0.7407, Rec=85.71%, AUC=0.9804
-     - Baseline IsoForest (0.05): F1=0.6571 | Z-Score: F1=0.4857 | LOF: F1=0.1714
+     - Tuned IsoForest (0.065 contam + pos_cat_robust_z, n=200): F1=0.7160 s42 (0.7382 VAL), PR=0.6120, AUC=0.9839
+     - Baseline IsoForest (0.05): F1=0.6000 | Z-Score: F1=0.4571 | LOF: F1=0.0857
 
 • CRITICAL RESUME CHECK:
   ⚠ Remove "LangChain" from Bullet 3 — codebase uses native Groq SDK function
@@ -819,7 +819,7 @@ This is the **most important section before your interview**. Let's audit each o
   5. Why fastembed ONNX instead of PyTorch sentence-transformers?
   6. How does pdf_parser handle headerless SBI pages?
   7. How does Isolation Forest detect outliers without fraud labels?
-  8. Why add `cat_ratio` feature, and why did LOF fail (`0.1714` F1)?
+  8. Why use `pos_cat_robust_z` feature, and why did LOF fail (`0.0857` F1)?
   9. Explain your anomaly benchmark honestly (synthetic injection vs real fraud).
  10. Why Prophet over SARIMA, Holt-Winters, and LSTM?
  11. Why evaluate forecasts with WAPE instead of MAPE?

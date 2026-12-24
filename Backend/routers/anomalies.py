@@ -386,21 +386,35 @@ def run_isolation_forest(transactions: list) -> list:
     if len(debit_df) < 5:
         return []
 
-    # Encode category as numeric
-    le = LabelEncoder()
-    debit_df["category_encoded"] = le.fit_transform(debit_df["category"].fillna("Uncategorized").astype(str))
-
-    # Feature Engineering: Category Median Ratio (Tuned Isolation Forest)
-    cat_medians = debit_df.groupby("category_encoded")["amount"].transform("median") + 1.0
+    # Category ratio retained strictly for human-readable explanation text
+    cats = debit_df["category"].fillna("Uncategorized").astype(str)
+    cat_medians = debit_df.groupby(cats)["amount"].transform("median") + 1.0
     debit_df["cat_ratio"] = debit_df["amount"] / cat_medians
 
-    # Features: [amount, category_relative_ratio, category_encoded]
-    features = debit_df[["amount", "cat_ratio", "category_encoded"]].values
-    
+    # Feature Engineering: one-sided upper-tail log-space MAD robust z-score within category
+    # Removes arbitrary LabelEncoder ordering, prevents tiny-category ratio blowups, and
+    # focuses isolation splits on overspending (upper tail) rather than small payments.
+    amt = np.maximum(debit_df["amount"].values.astype(float), 0.0)
+    log_amt = np.log1p(amt)
+    s_lamt = pd.Series(log_amt)
+    s_cat = pd.Series(cats.values)
+
+    cat_lmed = s_lamt.groupby(s_cat).transform("median").values
+    cat_cnt = s_cat.groupby(s_cat).transform("count").values
+    global_lmed = float(np.median(log_amt))
+    global_mad = float(np.median(np.abs(log_amt - global_lmed))) or 1.0
+
+    cat_mad = pd.Series(np.abs(log_amt - cat_lmed)).groupby(s_cat).transform("median").values
+    eff_mad = np.where(cat_cnt >= 5, np.maximum(cat_mad, global_mad * 0.25), global_mad)
+    pos_cat_rz = np.maximum((log_amt - cat_lmed) / (1.4826 * eff_mad + 1e-6), 0.0)
+
+    # Features: [amount, pos_cat_robust_z]
+    features = np.column_stack([amt, pos_cat_rz])
+
     # Calibrated contamination rate (6.5% optimal operating threshold)
     contamination = max(0.065, 1.0 / len(debit_df))
-    
-    clf = IsolationForest(n_estimators=100, contamination=contamination, random_state=42)
+
+    clf = IsolationForest(n_estimators=200, contamination=contamination, random_state=42)
     clf.fit(features)
 
     raw_scores = clf.decision_function(features)

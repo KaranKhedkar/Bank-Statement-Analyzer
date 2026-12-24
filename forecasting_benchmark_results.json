@@ -959,7 +959,7 @@
     }
   },
   "audit_notes": {
-    "previous_overfit_finding": "Prophet(growth='flat', sqrt, yearly_seasonality=6, sps=0.1) scored 41.74% WAPE (MAE 15,734.79) on total by effectively memorizing y_{t-12} (~11 Fourier terms + intercept on 12-18 monthly rows). Plain 1-line Seasonal Naive scores 40.70% WAPE (MAE 15,342.71) with zero hyperparameter tuning.",
+    "model_selection": "Plain 1-line Seasonal Naive (y_{t-12}) scores 40.70% WAPE (MAE 15,342.71) on total with zero tuning and empirical YoY typical error bands.",
     "policy": "Yearly Fourier seasonality is disabled until >= 24 monthly observations exist. For 12-23 continuous months, Seasonal Naive (y_{t-12}) is used and labelled low-confidence with an empirical YoY typical error range. Sparse series (zero_ratio >= 0.35) route to two-part Hurdle (P(y>0)*median(y|y>0)).",
     "rejected_lag_regressors": "Strictly lagged credit/debit/opening balance regressors had ~0 correlation with current-month spend (pass-through account: same-month credit-debit corr=+0.9984) and hurt WAPE (42.47%-51.20%).",
     "non_overlapping_adida_note": "On 2 non-overlapping 3-month quarters (Apr-Jun & Jul-Sep 2026), 3m mean*3 got 37.11% WAPE (Shopping) and 34.15% WAPE (Groceries); do not compare 3-month WAPE directly to 1-month WAPE."

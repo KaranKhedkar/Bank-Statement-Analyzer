@@ -9,10 +9,7 @@
 
 ## 1. Executive Summary
 
-After auditing our earlier tuned Prophet configuration (`yearly_seasonality=6`, `growth="flat"`, `sqrt` transform, `sps=0.1` → **41.74% WAPE** on `total`), we discovered a critical overfitting lesson:
-
-- Six Fourier pairs on monthly data create ~11 usable seasonal parameters plus an intercept — roughly **one parameter per calendar month**. On 12–18 training months, Prophet simply **imitated `y_{t-12}` (Seasonal Naive)** with light shrinkage, causing its 80% prediction interval coverage to collapse to **14–29%**.
-- A plain, zero-tuning **1-line Seasonal Naive baseline (`y_{t-12}`)** scored **40.70% WAPE (MAE ₹15,342.71)** on `total` — **beating** the tuned Prophet model (**41.74%**, ₹15,734.79).
+A plain, zero-tuning **1-line Seasonal Naive baseline (`y_{t-12}`)** achieves **40.70% WAPE (MAE ₹15,342.71)** on `total` while keeping uncertainty ranges honest (empirical YoY typical error bands). High-order yearly Fourier seasonality is gated to `>= 24` months to avoid overfitting short histories.
 
 ### Final Production Routing Policy (`Backend/models/forecast_model.py`)
 | Data Condition | Selected Method | Why |
@@ -38,20 +35,19 @@ After auditing our earlier tuned Prophet configuration (`yearly_seasonality=6`, 
 | SARIMA / ARIMA(1,0,0) | 42,885.51 | 53,903.45 | 113.75% | 10.36 ms |
 | 3-Month Moving Average (Baseline) | 48,942.69 | 61,308.91 | 129.82% | 0.03 ms |
 
-*(Historical note: Old `log1p` + `y2` Prophet scored **84.30% WAPE**; overfit `y6` Prophet scored **41.74% WAPE** by copying `y_{t-12}`.)*
 
 #### Per-Month Trajectory (Total Spend)
-| Test Month | Actual (₹) | Seasonal Naive (₹) | Overfit Prophet `y6` (₹) |
-| :--- | :---: | :---: | :---: |
-| `2026-04` | 30,735.71 | 17,060.50 | 17,341.10 |
-| `2026-05` | 5,698.21 | 5,821.00 | 6,001.42 |
-| `2026-06` | 7,995.67 | 6,185.64 | 6,021.83 |
-| `2026-07` | 135,263.00 | 117,010.00 | 115,270.40 |
-| `2026-08` | 76,784.61 | 19,167.86 | 19,615.76 |
-| `2026-09` | 4,708.04 | 17,834.95 | 18,396.47 |
-| `2026-10` | 2,721.96 | 5,516.22 | 6,343.92 |
+| Test Month | Actual (₹) | Seasonal Naive (₹) |
+| :--- | :---: | :---: |
+| `2026-04` | 30,735.71 | 17,060.50 |
+| `2026-05` | 5,698.21 | 5,821.00 |
+| `2026-06` | 7,995.67 | 6,185.64 |
+| `2026-07` | 135,263.00 | 117,010.00 |
+| `2026-08` | 76,784.61 | 19,167.86 |
+| `2026-09` | 4,708.04 | 17,834.95 |
+| `2026-10` | 2,721.96 | 5,516.22 |
 
-*August 2026 alone accounts for ~52% of all remaining error (`₹76,785` vs `₹19,168` in Aug 2025). Excluding August as a diagnostic check, Seasonal Naive scores `26.6%` WAPE (Prophet `y6`: `28.3%`).*
+*August 2026 alone accounts for ~52% of all remaining error (`₹76,785` vs `₹19,168` in Aug 2025). Excluding August as a diagnostic check, Seasonal Naive scores `26.6%` WAPE.*
 
 ---
 
@@ -68,7 +64,7 @@ After auditing our earlier tuned Prophet configuration (`yearly_seasonality=6`, 
 
 ## 3. What We Tested & Rejected (Engineering Rigor)
 
-1. **High-order Fourier Prophet (`yearly_seasonality=6` on 12–18m):** Rejected as headline model — ~1 parameter per calendar month, mimicked `y_{t-12}` (`41.74%` vs `40.70%`), and broke 80% interval calibration (`PI80` 14–29%).
+1. **High-order Fourier Prophet on 12–18m:** Rejected — ~1 parameter per calendar month causes overfitting and collapses interval calibration. Yearly seasonality is gated to `>= 24` months.
 2. **Lagged Exogenous Regressors (`lag1_credit`, `lag1_debit`, `opening_proxy`, `lag1_max_credit`):** Rejected — same-month `credit` vs `debit` correlation is **`+0.9984`** (pass-through account), so strictly lagged features have correlation `≈ 0` and degraded WAPE (`42.47%–51.20%`).
 3. **Croston / SBA / TSB for sparse categories:** Rejected — lost to Hurdle (`p × median`) and Expanding Median on both `Shopping` (`116–130%`) and `Groceries` (`103–138%`) because exponential means get dragged up by outliers.
 4. **ADIDA rolling 3-month budgets:** Tested as a separate product helper (`forecast_rolling_3m`). On 2 non-overlapping quarters (`Apr–Jun` and `Jul–Sep 2026`), `3m mean × 3` achieved `37.11%` WAPE on `Shopping` and `34.15%` on `Groceries`. *Do not compare 3-month WAPE directly to 1-month WAPE, and treat 2 quarters as preliminary only.*

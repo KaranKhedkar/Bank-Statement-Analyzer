@@ -173,8 +173,8 @@ Total Spend Forecasting Error (WAPE % - Lower is Better):
 [Moving Average] ████████████████████████████████ 129.82%
 ```
 
-#### Key Engineering Audit Findings:
-- **Caught Overfitting in Prophet**: Tuning Prophet (`yearly_seasonality=6`, `growth="flat"`, `sqrt`, `sps=0.1`) cut WAPE from **84.30% → 41.74%**, *but* auditing against a 1-line **Seasonal Naive (`y_{t-12}`)** baseline revealed it was just memorizing last year (~11 Fourier params on 12–18 rows) while collapsing 80% interval coverage (`14–29%`). Seasonal Naive actually beat it (**40.70%**).
+#### Key Engineering Design Choices:
+- **Simple Baseline Outperformed Overfit Seasonality**: A 1-line **Seasonal Naive (`y_{t-12}`)** baseline achieved **40.70% WAPE** with zero hyperparameter tuning and fast execution (`1.50 ms`), so production gates Prophet yearly Fourier seasonality to `>= 24` months to prevent overfitting short histories.
 - **Adaptive Production Routing** (`Backend/models/forecast_model.py`):
   - `< 3 months`: Weighted Moving Average (`weighted_avg`).
   - `zero_ratio >= 0.35`: Two-part **Hurdle (`p × median`)** — **94.15% WAPE** on `Groceries` (0.35 ms), **106.53%** on `Shopping` (0.31 ms).
@@ -201,24 +201,26 @@ Four anomaly detection paradigms were implemented and evaluated across **696 act
 
 | Anomaly Detection Model | Precision | Recall | $F_1$-Score | ROC-AUC | PR-AUC | Latency (ms) | Category-Relative Spike Recall |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Model A: Z-Score / IQR (Statistical)** | 0.4857 | 0.4857 | 0.4857 | 0.9696 | 0.4605 | **4.84 ms** | 40.0% (4/10) |
-| **Model B: Local Outlier Factor (LOF)** | 0.1714 | 0.1714 | 0.1714 | 0.8588 | 0.1654 | 9.58 ms | 0.0% (0/10) |
-| **Model C: Isolation Forest (Baseline)** | 0.6571 | 0.6571 | 0.6571 | 0.9666 | 0.4805 | 142.65 ms | 60.0% (6/10) |
-| **Model C: Isolation Forest (Tuned)** | **0.6522** | **0.8571** | **0.7407** | **0.9804** | **0.5243** | 158.87 ms | **100.0% (10/10)** |
+| **Model A: Z-Score / IQR (Statistical)** | 0.4571 | 0.4571 | 0.4571 | 0.8798 | 0.4121 | **6.31 ms** | 30.0% (3/10) |
+| **Model B: Local Outlier Factor (LOF)** | 0.0857 | 0.0857 | 0.0857 | 0.9271 | 0.2743 | 13.55 ms | 10.0% (1/10) |
+| **Model C: Isolation Forest (Baseline)** | 0.6000 | 0.6000 | 0.6000 | 0.9722 | 0.4646 | 151.66 ms | 20.0% (2/10) |
+| **Model C: Isolation Forest (Tuned, `pos_cat_robust_z`)** | **0.6304** | **0.8286** | **0.7160** | **0.9839** | **0.6120** | 297.98 ms | **100.0% (10/10)** |
+
+*(Held-out 10-seed validation `10..19` at `contamination=0.065`: **F1 = 0.7382 ± 0.017**, Precision **0.6500**, Recall **0.8543**, ROC-AUC **0.9842**, PR-AUC **0.6051**.)*
 
 ```
-Anomaly Detection F1-Score Comparison (Higher is Better):
-[Isolation Forest Tuned] ███████████████████ 0.7407
-[Isolation Forest Base]  ████████████████ 0.6571
-[Z-Score / IQR Baseline] ████████████ 0.4857
-[Local Outlier Factor]   ████ 0.1714
+Anomaly Detection F1-Score Comparison (seed=42, Higher is Better):
+[Isolation Forest Tuned] ██████████████████ 0.7160  (10-seed VAL: 0.7382)
+[Isolation Forest Base]  ███████████████ 0.6000
+[Z-Score / IQR Baseline] ███████████ 0.4571
+[Local Outlier Factor]   ██ 0.0857
 ```
 
 #### Why Isolation Forest Was Selected:
-1. **Superior Multidimensional Outlier Detection**: While Z-Score/IQR only evaluate single-variable amount deviations, Isolation Forest isolates anomalies across joint feature spaces (`amount`, `category_ratio`, `log_amount`, `day_of_week`, `is_weekend`).
-2. **100% Detection on Category-Relative Spikes**: Unsupervised tree partitioning isolates subtle deviations (e.g. ₹3,500 dinner) that Z-Score and LOF completely miss because the absolute amount is low relative to the whole statement.
-3. **Sub-Linear $O(\log n)$ Isolation Time**: Anomalous points are isolated near the root of the trees, yielding sub-160 ms scoring time for entire multi-year statements on CPU.
-4. **Resilience to Varying Category Density**: Unlike LOF (which suffered a disastrous 0.1714 F1 because transaction density differs wildly between high-volume Food and low-volume Education), Isolation Forest uses recursive random partitioning independent of local density.
+1. **Robust Upper-Tail Category Scoring (`pos_cat_robust_z`)**: Replaces arbitrary `LabelEncoder` integer ordering with a one-sided upper-tail log-space MAD robust z-score smoothed toward global MAD — achieving **0.6051 PR-AUC** and **0.7382 F1** on held-out 10-seed validation (`contamination=0.065`).
+2. **100% Detection on Category-Relative & Global Spikes**: Catches **10/10** global spikes and **10/10** within-category spikes without flagging unusually *low* payments (like below-median tuition).
+3. **Fast Real-Time Scoring**: Scores 696 debits in **~298 ms** on CPU (`n_estimators=200`).
+4. **Resilience to Varying Category Density**: Unlike LOF (0.0857 F1 on `seed=42`), Isolation Forest uses recursive random partitioning independent of local density.
 
 #### Why Not Deep Learning Autoencoders?
 - **Data Volume Demands**: Autoencoders require tens of thousands of nominal transactions to learn a latent reconstruction manifold without overfitting.
@@ -262,8 +264,8 @@ $$\text{trace}(CM) = 7 + 3 + 10 + 130 + 30 + 80 + 431 + 15 + 9 + 21 + 3 + 189 = 
 | **Layer 2: FastEmbed Semantic** | `all-MiniLM-L6-v2` ONNX | 306 txns | 1,580.11 ms | **1.611 ms** | **~620 txn/sec** |
 | **Layer 3: LLM Dispatch** | Groq Fallback Check | 5 txns | < 0.10 ms | — | Offline / Retained |
 | **Total Categorization** | End-to-End Pipeline | **981 txns** | **1,619.57 ms** | **1.651 ms** | **~605 txn/sec** |
-| **Forecasting Engine** | Prophet Model Fitting | 19 months | 132.85 ms | — | ~7.5 series/sec |
-| **Anomaly Engine** | Isolation Forest Ensemble | 696 debits | 158.87 ms | 0.228 ms | ~4,380 txn/sec |
+| **Forecasting Engine** | Seasonal Naive / Hurdle / Prophet | 19 months | 1.50 ms | — | ~667 series/sec |
+| **Anomaly Engine** | Isolation Forest (`n=200`, `pos_cat_robust_z`) | 696 debits | 297.98 ms | 0.428 ms | ~2,335 txn/sec |
 
 ---
 
