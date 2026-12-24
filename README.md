@@ -160,18 +160,23 @@ To justify the selection of **Facebook Prophet**, four statistical and machine l
 | **Model A: 3-Month Moving Average (Baseline)** | 48,942.69 | 61,308.91 | 129.82% | **0.03 ms** | ❌ No | ❌ Severe lag on shifts |
 | **Model B: SARIMA / ARIMA(1,0,0)** | 42,885.51 | 53,903.45 | 113.75% | 5.22 ms | ⚠️ Variance-based only | ❌ Assumes stationarity |
 | **Model C: Holt-Winters (Damped Additive)** | 39,013.38 | 51,729.82 | 103.48% | 13.16 ms | ❌ No | ⚠️ Rigid exponential trend |
-| **Model D: Facebook Prophet (Selected)** | **31,780.58** | **48,172.22** | **84.30%** | 132.85 ms | ✅ **Native Bayesian Intervals** | ✅ **Changepoint priors** |
+| **Model D: Facebook Prophet (Selected)** | **15,734.79** | **24,059.08** | **41.74%** | 186.71 ms | ✅ **Native Bayesian Intervals** | ✅ **Flat growth + regularized Fourier** |
 
 ```
 Forecasting Error Comparison (WAPE % - Lower is Better):
-[Prophet]        █████████████████████ 84.30%
+[Prophet Tuned]  ██████████ 41.74%
 [Holt-Winters]   █████████████████████████ 103.48%
 [SARIMA]         ████████████████████████████ 113.75%
 [Moving Average] ████████████████████████████████ 129.82%
 ```
 
+#### Tuned Prophet Configuration (`growth="flat"`, `sqrt` transform, `seasonality_prior_scale=0.1`):
+- **Continuous series** (`n_months >= 12` & `zero_ratio < 0.35`): 6th-order yearly Fourier seasonality (`yearly_seasonality=6`), capturing recurring annual peaks (e.g. July ₹115,270 predicted vs ₹135,263 actual).
+- **Sparse/short series** (`zero_ratio >= 0.35` or `n_months < 12`): disables yearly seasonality automatically to avoid overfitting one-off spikes.
+- **Category-level WAPE (Prophet only):** Total **41.74%** (MAE ₹15,734.79) · P2P Transfers **45.18%** (MAE ₹12,393.38) · Food & Dining **46.02%** (MAE ₹531.07) · Groceries **98.27%** (MAE ₹312.23) · Shopping **105.39%** (MAE ₹953.55).
+
 #### Why Facebook Prophet Was Selected:
-1. **Lowest Forecasting Error**: Outperforms all baselines with the lowest MAE (₹31,780.58) and lowest WAPE (84.30%), reducing error by **19.18 percentage points** over Holt-Winters.
+1. **Lowest Forecasting Error**: Outperforms all baselines with the lowest MAE (₹15,734.79) and lowest WAPE (41.74%), reducing error by **61.74 percentage points** over Holt-Winters and cutting the initial Prophet error (84.30%) in half.
 2. **Native Uncertainty Quantification**: Crucial for personal finance, Prophet generates Bayesian confidence intervals (`yhat_lower`, `yhat_upper`). Users can see their realistic optimistic and pessimistic monthly budget ranges.
 3. **Robustness to Non-Stationary Consumer Spending**: Prophet’s piece-wise linear growth and changepoint priors adapt smoothly to sudden lifestyle adjustments or salary revisions without requiring differencing or manual variance transformations.
 4. **Non-Negative Lower Bounds**: Standard ARIMA models frequently project negative spending into the future during down-trend cycles, which is mathematically invalid for personal expenses.

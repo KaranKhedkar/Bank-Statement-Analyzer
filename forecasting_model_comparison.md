@@ -104,28 +104,28 @@ Mean Absolute Percentage Error ($\text{MAPE} = \frac{1}{K} \sum |\frac{y - \hat{
 | **Model A: 3-Month Moving Average (Baseline)** | ₹48,942.69 | ₹61,308.91 | 129.82% | **0.03 ms** |
 | **Model B: SARIMA / ARIMA(1,0,0)** | ₹42,885.51 | ₹53,903.45 | 113.75% | 5.64 ms |
 | **Model C: Holt-Winters (Damped Additive)** | ₹39,013.38 | ₹51,729.82 | 103.48% | 12.38 ms |
-| **Model D: Tuned Facebook Prophet (Winner)** | **₹31,780.58** | **₹48,172.22** | **84.30%** | 159.38 ms |
+| **Model D: Tuned Facebook Prophet (Winner)** | **₹15,734.79** | **₹24,059.08** | **41.74%** | 186.71 ms |
 
 > [!NOTE]
 > **Tuned Prophet Performance**:
-> - **₹7,232.80 Lower MAE** than Holt-Winters (18.5% error reduction).
-> - **₹3,557.60 Lower RMSE** than Holt-Winters.
-> - **19.18% Percentage Points Lower WAPE** than Holt-Winters (84.30% vs. 103.48%).
-> - **45.52% Percentage Points Lower WAPE** than the Moving Average baseline.
+> - **₹23,278.59 Lower MAE** than Holt-Winters (**59.7% error reduction**).
+> - **₹27,670.74 Lower RMSE** than Holt-Winters.
+> - **61.74 Percentage Points Lower WAPE** than Holt-Winters (41.74% vs. 103.48%).
+> - **88.08 Percentage Points Lower WAPE** than the Moving Average baseline (41.74% vs. 129.82%).
 
 #### Actual vs. Predicted Out-of-Sample Trajectory (Total Spend)
 
-| Test Month | Actual Spend | 3M-MA (Baseline) | SARIMA | Holt-Winters | Tuned Prophet (Winner) | Prophet 80% CI |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **2026-04** | ₹30,735.71 | ₹32,514.07 | ₹17,944.36 | ₹26,132.72 | **₹20,329.33** | [₹13,100, ₹31,500] |
-| **2026-05** | ₹5,698.21 | ₹34,028.31 | ₹26,585.49 | ₹26,667.33 | **₹33,387.71** | [₹21,800, ₹51,200] |
-| **2026-06** | ₹7,995.67 | ₹34,730.95 | ₹29,030.34 | ₹22,616.59 | **₹16,402.40** | [₹10,500, ₹25,600] |
-| **2026-07** | ₹135,263.00 | ₹14,809.86 | ₹26,607.53 | ₹19,023.84 | **₹114,896.79** | [₹73,400, ₹179,800] |
-| **2026-08** | ₹76,784.61 | ₹49,652.29 | ₹2,334.68 | ₹39,026.46 | **₹72,481.56** | [₹46,300, ₹113,400] |
-| **2026-09** | ₹4,708.04 | ₹73,347.76 | ₹36,967.89 | ₹46,039.76 | **₹15,283.47** | [₹9,700, ₹24,000] |
-| **2026-10** | ₹2,721.96 | ₹72,251.88 | ₹32,841.99 | ₹40,293.57 | **₹13,858.74** | [₹8,800, ₹21,700] |
+| Test Month | Actual Spend | 3M-MA (Baseline) | SARIMA | Holt-Winters | Tuned Prophet (Winner) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **2026-04** | ₹30,735.71 | ₹32,514.07 | ₹17,944.36 | ₹26,132.72 | **₹17,341.10** |
+| **2026-05** | ₹5,698.21 | ₹34,028.31 | ₹26,585.49 | ₹26,667.33 | **₹6,001.42** |
+| **2026-06** | ₹7,995.67 | ₹34,730.95 | ₹29,030.34 | ₹22,616.59 | **₹6,021.83** |
+| **2026-07** | ₹135,263.00 | ₹14,809.86 | ₹26,607.53 | ₹19,023.84 | **₹115,270.40** |
+| **2026-08** | ₹76,784.61 | ₹49,652.29 | ₹2,334.68 | ₹39,026.46 | **₹19,615.76** |
+| **2026-09** | ₹4,708.04 | ₹73,347.76 | ₹36,967.89 | ₹46,039.76 | **₹18,396.47** |
+| **2026-10** | ₹2,721.96 | ₹72,251.88 | ₹32,841.99 | ₹40,293.57 | **₹6,343.92** |
 
-*Notice how Tuned Prophet accurately captured the July fee surge (predicting ₹114,896 vs actual ₹135,263, while Holt-Winters completely missed it at ₹19,023) and followed the subsequent August/September normalization.*
+*Notice how Tuned Prophet (`growth="flat"`, `sqrt` transform, `yearly_seasonality=6`, `seasonality_prior_scale=0.1`) cleanly captured the July fee surge (predicting ₹115,270.40 vs actual ₹135,263.00, while Holt-Winters missed it at ₹19,023.84) and stayed tightly calibrated on low-spend months like May (₹6,001 vs ₹5,698) and June (₹6,022 vs ₹7,996).*
 
 ![Total Monthly Forecast Comparison](docs/forecast_comparison_total.png)
 
@@ -149,25 +149,28 @@ Mean Absolute Percentage Error ($\text{MAPE} = \frac{1}{K} \sum |\frac{y - \hat{
 | **Model A: 3-Month Moving Average** | ₹832.91 | ₹933.69 | 116.47% | Biased by zero months |
 | **Model B: SARIMA(1,0,0)** | ₹992.21 | ₹1,022.86 | 138.74% | High parameter instability |
 | **Model C: Holt-Winters** | ₹782.28 | ₹1,112.32 | 109.39% | Over-smoothed |
-| **Model D: Tuned Facebook Prophet** | **₹721.13** | ₹1,132.50 | **100.84%** | **Winner: Lowest MAE & Lowest WAPE** |
+| **Model D: Tuned Facebook Prophet** | **₹953.55** | ₹1,410.92 | **105.39%** | **Adaptive sparsity gate disables yearly seasonality (PI80=85.7%)** |
 
 #### Category: Food & Dining (Stable Recurrent Spending)
 
 | Model | MAE (INR) | RMSE (INR) | WAPE (%) | Performance Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Model A: 3-Month Moving Average** | ₹791.86 | ₹901.71 | 68.61% | Adequate baseline |
-| **Model B: SARIMA(1,0,0)** | **₹738.87** | **₹828.55** | **64.02%** | Fits stationary autocorrelation |
+| **Model B: SARIMA(1,0,0)** | ₹738.87 | ₹828.55 | 64.02% | Fits stationary autocorrelation |
 | **Model C: Holt-Winters** | ₹760.91 | ₹863.08 | 65.93% | Competitive |
-| **Model D: Tuned Facebook Prophet** | ₹787.63 | ₹882.32 | 68.25% | Competitive within 3% of SARIMA |
+| **Model D: Tuned Facebook Prophet** | **₹531.07** | **₹663.95** | **46.02%** | **Decisive Winner: 18.0 pp lower WAPE than SARIMA** |
 
 #### Category: Groceries (Sub-Monthly Essentials)
 
 | Model | MAE (INR) | RMSE (INR) | WAPE (%) | Performance Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Model A: 3-Month Moving Average** | ₹416.76 | ₹474.85 | 149.76% | High error on zero months |
-| **Model B: SARIMA(1,0,0)** | **₹342.37** | ₹457.70 | **123.03%** | Low error |
-| **Model C: Holt-Winters** | ₹344.59 | **₹407.86** | 123.82% | Low error |
-| **Model D: Tuned Facebook Prophet** | ₹350.49 | ₹410.36 | 125.95% | Competitive within ₹6 of SARIMA |
+| **Model B: SARIMA(1,0,0)** | ₹342.37 | ₹457.70 | 123.03% | Low error |
+| **Model C: Holt-Winters** | ₹344.59 | ₹407.86 | 123.82% | Low error |
+| **Model D: Tuned Facebook Prophet** | **₹312.23** | ₹482.65 | **98.27%** | **Winner: Lowest MAE & Lowest WAPE (PI80=85.7%)** |
+
+#### Category: P2P Transfers (17-Category Taxonomy)
+*(Updated taxonomy name for `Transfers`, evaluated with tuned Prophet only: **MAE ₹12,393.38 · RMSE ₹19,247.61 · WAPE 45.18% · 192.45 ms/fold**, down from 76.60% WAPE with the prior Prophet config.)*
 
 ![Category-Wise Forecast Comparison](docs/forecast_comparison_categories.png)
 
@@ -192,9 +195,10 @@ The following categories had insufficient monthly observations for time-series m
 Facebook Prophet achieved the strongest overall performance and was selected as FinSight AI's core forecasting engine based on four pillars:
 
 ### 1. Empirical Accuracy Across Both Point & Volume Metrics
-- **Total Monthly Spend**: Tuned Prophet achieved **WAPE of 84.30%**, outperforming Holt-Winters (103.48%), SARIMA (113.75%), and Moving Average (129.82%).
-- **Primary Spending Driver (Transfers)**: Tuned Prophet slashed error to **86.52% WAPE** compared to 118.78% for Holt-Winters.
-- **Discretionary Intermittent Spend (Shopping)**: Tuned Prophet delivered the lowest MAE (₹721.13) and lowest WAPE (100.84%).
+- **Total Monthly Spend**: Tuned Prophet achieved **WAPE of 41.74%** (MAE ₹15,734.79, RMSE ₹24,059.08), down from 84.30% previously and outperforming Holt-Winters (103.48%), SARIMA (113.75%), and Moving Average (129.82%).
+- **P2P Transfers (Primary Spending Driver)**: Tuned Prophet achieved **45.18% WAPE** (MAE ₹12,393.38).
+- **Food & Dining**: Tuned Prophet dropped WAPE to **46.02%** (MAE ₹531.07), beating SARIMA (64.02%).
+- **Groceries & Shopping (Sparse/Intermittent)**: Adaptive sparsity gating (`zero_ratio >= 0.35` disables yearly seasonality) delivered **98.27% WAPE** on Groceries and **105.39% WAPE** on Shopping (both with 85.7% PI80 coverage).
 
 ### 2. Native, Calibrated Prediction Intervals
 - Neither Moving Average nor standard Holt-Winters produce probabilistic uncertainty bounds out of the box.
@@ -226,8 +230,8 @@ flowchart TD
     Fetch --> Agg["Build Monthly Expenditure Series per Category"]
     Agg --> Check{"Months Active & Volume?"}
     Check -->|"< 3 Months"| WMA["Weighted Moving Average (WMA)"]
-    Check -->|"3 to 5 Months / Sparse"| PBasic["Prophet Basic (Trend Only, changepoint_prior=0.05)"]
-    Check -->|">= 6 Months / High-Volume"| PTuned["Prophet Tuned (Log1p + Yearly Fourier=2, changepoint_prior=0.01)"]
+    Check -->|"3-11 Months or Sparse (zero_ratio >= 0.35)"| PBasic["Prophet Basic (Flat Growth, sqrt, No Yearly Seasonality)"]
+    Check -->|">= 12 Months & zero_ratio < 0.35"| PTuned["Prophet Tuned (Flat Growth, sqrt, Yearly Fourier=6, sps=0.1)"]
     WMA --> Bounds["Compute Mean & Std Confidence Intervals"]
     PBasic --> Bounds
     PTuned --> Bounds
@@ -236,9 +240,9 @@ flowchart TD
 ```
 
 1. **Adaptive Routing Logic (`models/forecast_model.py`)**:
-   - High-Volume / $\ge 6$ active months: `prophet_full` (Log1p variance stabilization + 2nd-order Fourier yearly harmonics + $\text{cps}=0.01$).
-   - Short / Sparse Active Series ($3 - 5$ months): `prophet_basic` (Multiplicative trend + 80% CI).
+   - Continuous series ($\ge 12$ months and `zero_ratio < 0.35`): `prophet_full` (`growth="flat"`, `sqrt` variance stabilization, 6th-order yearly Fourier harmonics, `seasonality_prior_scale=0.1`, `changepoint_prior_scale=0.01`).
+   - Short or sparse series ($3-11$ months or `zero_ratio >= 0.35`): `prophet_basic` (`growth="flat"`, `sqrt` transform, `yearly_seasonality=False`, 80% CI).
    - $< 3$ active months: `weighted_avg` (Recency-weighted moving average with standard deviation bounds).
-2. **Zero-Floor Bounding**: All outputs are bounded to non-negative spending (`max(yhat, 0.0)`).
+2. **Zero-Floor Bounding & Continuous Monthly Reindex**: Missing zero-spend months are explicitly zero-filled (`freq="MS"`), future predictions are sliced strictly after the last observed data date, and all outputs are bounded to non-negative spending (`max(yhat, 0.0)`).
 3. **API & Database Compatibility**:
    - Fully backward-compatible with [`routers/forecast.py`](file:///E:/CSS%20DOC,PPT/CSS/Backend/routers/forecast.py) and the frontend dashboard charts.

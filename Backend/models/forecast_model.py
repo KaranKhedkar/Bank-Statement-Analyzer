@@ -27,21 +27,18 @@ def build_category_series(transactions: list[dict]) -> dict[str, pd.DataFrame]:
     # Ensure amount is a float and positive (we are forecasting spend volume)
     df["amount"] = pd.to_numeric(df["amount"], errors='coerce').fillna(0).abs()
     
-    # Group by month
+    # Group by month and build continuous monthly range across the statement period
     df["month"] = df["date"].dt.to_period("M").dt.to_timestamp()
+    all_months = pd.date_range(df["month"].min(), df["month"].max(), freq="MS")
 
     series = {}
     for category in CATEGORIES:
         cat_df = df[df["category"] == category]
         if cat_df.empty:
             continue
-        monthly = (
-            cat_df.groupby("month")["amount"]
-            .sum()
-            .reset_index()
-            .rename(columns={"amount": "amount"})
-            .sort_values("month")
-        )
+        monthly_sum = cat_df.groupby("month")["amount"].sum().reindex(all_months, fill_value=0.0)
+        monthly = monthly_sum.reset_index()
+        monthly.columns = ["month", "amount"]
         series[category] = monthly
 
     return series
@@ -59,40 +56,45 @@ def choose_model(monthly_df: pd.DataFrame) -> str:
 # ── Step 3a: Prophet forecast ─────────────────────────────────────────────────
 def forecast_prophet(monthly_df: pd.DataFrame, model_type: str) -> list[dict]:
     prophet_df = monthly_df.rename(columns={"month": "ds", "amount": "y"}).copy()
-    yearly_seasonality = 2 if model_type == "prophet_full" else False
+    prophet_df["y"] = np.maximum(pd.to_numeric(prophet_df["y"], errors="coerce").fillna(0.0), 0.0)
 
-    # Variance stabilization: use log1p when historical volume exhibits wide dynamic range
-    use_log = float(prophet_df["y"].max()) > 5000 and len(prophet_df) >= 6
-    if use_log:
-        prophet_df["y"] = np.log1p(prophet_df["y"])
+    n_months = len(prophet_df)
+    zero_ratio = float((prophet_df["y"] == 0).mean())
+
+    # Adaptive seasonality gating (strictly from historical data):
+    # - Enable regularized 6th-order yearly Fourier seasonality only when history >= 12 months
+    #   and the series is not overly sparse/intermittent (zero_ratio < 0.35).
+    use_yearly = (model_type == "prophet_full") and (n_months >= 12) and (zero_ratio < 0.35)
+    yearly_seasonality = 6 if use_yearly else False
+
+    # Variance stabilization: sqrt avoids log1p under-prediction bias while compressing spikes
+    prophet_df["y"] = np.sqrt(prophet_df["y"])
 
     model = Prophet(
+        growth="flat",
         yearly_seasonality=yearly_seasonality,
         weekly_seasonality=False,
         daily_seasonality=False,
-        seasonality_mode="additive" if use_log else "multiplicative",
-        interval_width=0.80,         # 80% confidence band (Lower/Upper bounds)
-        changepoint_prior_scale=0.01, # Regularized trend prior to avoid overfitting single-month spikes
+        seasonality_mode="additive",
+        interval_width=0.80,          # 80% confidence band (Lower/Upper bounds)
+        changepoint_prior_scale=0.01,
+        seasonality_prior_scale=0.1,  # Strong regularization prevents overfitting short histories
+        n_changepoints=min(25, max(1, n_months - 2)),
     )
     model.fit(prophet_df)
 
-    # Predict 6 months into the future
+    # Predict 6 months after the last observed data point (not wall-clock today)
+    last_date = prophet_df["ds"].max()
     future = model.make_future_dataframe(periods=6, freq="MS")
     forecast = model.predict(future)
 
-    # Keep only the future months
-    today = pd.Timestamp.today().normalize()
-    future_rows = forecast[forecast["ds"] > today].head(6)
+    future_rows = forecast[forecast["ds"] > last_date].head(6)
 
     results = []
     for _, row in future_rows.iterrows():
-        yhat = float(row["yhat"])
-        y_low = float(row["yhat_lower"])
-        y_up = float(row["yhat_upper"])
-        if use_log:
-            yhat = float(np.expm1(yhat))
-            y_low = float(np.expm1(y_low))
-            y_up = float(np.expm1(y_up))
+        yhat = max(float(row["yhat"]), 0.0) ** 2
+        y_low = max(float(row["yhat_lower"]), 0.0) ** 2
+        y_up = max(float(row["yhat_upper"]), 0.0) ** 2
 
         results.append({
             "month": row["ds"].strftime("%Y-%m-%d"),

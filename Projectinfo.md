@@ -37,7 +37,7 @@ Personal bank statements in India (exported from institutions like **SBI, HDFC, 
 >
 > *On the ingestion layer, I built a dual-mode parser with a deterministic 7-column fallback that extracts 100% of multi-line narrations without truncation. To solve categorization cost and privacy, I designed a **3-tier hybrid pipeline**: deterministic rules (Layer 1) categorize 68.8% of transactions at 0.04 ms/txn; a FastEmbed ONNX semantic prototype engine (Layer 2) resolves 98.4% of the remainder locally on CPU; and a batched Groq 120B LLM (Layer 3) handles edge cases, slashing external API calls by 99.5% with **94.60% overall accuracy** across 17 categories.*
 >
-> *For analytics, the system uses a tuned **Isolation Forest** (F1 = 0.7407, ROC-AUC = 0.9804) for multi-dimensional anomaly detection and **Facebook Prophet** (WAPE = 84.30%) with native Bayesian uncertainty bounds for cashflow forecasting. Finally, I implemented an **Agentic Financial Copilot** using a **Hybrid Semantic RAG architecture** (FastEmbed + Supabase pgvector HNSW + deterministic Python tools) that delivers mathematically exact answers and dynamically injects interactive Recharts visualizations into the conversation."*
+> *For analytics, the system uses a tuned **Isolation Forest** (F1 = 0.7407, ROC-AUC = 0.9804) for multi-dimensional anomaly detection and **Facebook Prophet** (WAPE = 41.74%, tuned down from 84.30%) with native Bayesian uncertainty bounds for cashflow forecasting. Finally, I implemented an **Agentic Financial Copilot** using a **Hybrid Semantic RAG architecture** (FastEmbed + Supabase pgvector HNSW + deterministic Python tools) that delivers mathematically exact answers and dynamically injects interactive Recharts visualizations into the conversation."*
 
 ---
 
@@ -235,11 +235,11 @@ Four models were implemented and evaluated across a 7-month test split (2026-04 
 | **Model A: 3-Month Moving Average (Baseline)** | 48,942.69 | 61,308.91 | 129.82% | **0.03 ms** | ❌ No | ✅ Yes |
 | **Model B: SARIMA / ARIMA(1,0,0)** | 42,885.51 | 53,903.45 | 113.75% | 5.22 ms | ⚠️ Variance-based | ❌ Negative predictions possible |
 | **Model C: Holt-Winters (Damped Additive)** | 39,013.38 | 51,729.82 | 103.48% | 13.16 ms | ❌ No | ⚠️ Can project downward trends |
-| **Model D: Facebook Prophet (Selected)** | **31,780.58** | **48,172.22** | **84.30%** | 132.85 ms | ✅ **Native Bayesian Intervals** | ✅ **Lower bound floor** |
+| **Model D: Facebook Prophet (Selected)** | **15,734.79** | **24,059.08** | **41.74%** | 186.71 ms | ✅ **Native Bayesian Intervals** | ✅ **Lower bound floor** |
 
 $$\text{WAPE} = \frac{\sum |y_t - \hat{y}_t|}{\sum y_t} \times 100\%$$
 
-Prophet achieved the **lowest WAPE (84.30%)** and **lowest MAE (₹31,780.58)**, reducing forecasting error by **19.18 percentage points** over Holt-Winters.
+Prophet achieved the **lowest WAPE (41.74%)** and **lowest MAE (₹15,734.79)**, reducing forecasting error by **61.74 percentage points** over Holt-Winters (and cutting the previous Prophet error of 84.30% in half) via `growth="flat"`, `sqrt` variance stabilization, and adaptive regularized yearly Fourier seasonality (`yearly_seasonality=6`, `seasonality_prior_scale=0.1`).
 
 ### 5.3 Mathematical Formulation & Justification
 Prophet decomposes the time series into an additive generalized model:
@@ -463,7 +463,7 @@ The FastAPI backend instantiates a request-scoped Supabase client that injects t
 ### Domain 3: Time-Series Forecasting
 #### Q4: "Why choose Facebook Prophet over SARIMA, Holt-Winters, or LSTM for expense forecasting?"
 > *"We implemented and benchmarked all four models across our 19-month bank statement dataset:
-> 1. **Prophet achieved the lowest error**: WAPE of 84.30% and MAE of ₹31,780.58, beating Holt-Winters (103.48% WAPE) by 19.18 percentage points and SARIMA (113.75% WAPE) by 29.45 percentage points.
+> 1. **Prophet achieved the lowest error**: WAPE of 41.74% and MAE of ₹15,734.79 (tuned down from 84.30%), beating Holt-Winters (103.48% WAPE) by 61.74 percentage points and SARIMA (113.75% WAPE) by 72.01 percentage points.
 > 2. **Native Bayesian Uncertainty Intervals**: Unlike SARIMA or Holt-Winters, Prophet generates credible intervals (`yhat_lower`, `yhat_upper`), which are essential for showing users optimistic and pessimistic budget ranges.
 > 3. **Non-Negative Bounds**: Standard ARIMA models projected negative spending during downtrends, which is mathematically invalid for expense ledgers.
 > 4. **Why not LSTM?** Our time series has 19 monthly observations. LSTMs require thousands of sequential steps to tune weights; training an LSTM on $N=19$ leads to severe overfitting and lacks uncertainty quantification."*
@@ -510,7 +510,7 @@ The FastAPI backend instantiates a request-scoped Supabase client that injects t
 │   │   ├── Final End-to-End Pipeline: 94.60% accuracy (928 / 981), Macro F1 = 0.9250     │
 │   │   └── LLM Dispatch Reduction: External LLM token exposure reduced by 99.49%         │
 │   ├── Cashflow Forecasting (Facebook Prophet vs Holt-Winters vs SARIMA):                │
-│   │   ├── Prophet Tuned: WAPE = 84.30%, MAE = ₹31,780.58 (Lowest Error)                 │
+│   │   ├── Prophet Tuned: WAPE = 41.74%, MAE = ₹15,734.79 (Lowest Error)                 │
 │   │   ├── Holt-Winters: WAPE = 103.48%, MAE = ₹39,013.38 (+19.18% error)                │
 │   │   ├── SARIMA: WAPE = 113.75%, MAE = ₹42,885.51 (+29.45% error)                      │
 │   │   └── Key Advantage: Native Bayesian uncertainty bounds (yhat_lower, yhat_upper)   │

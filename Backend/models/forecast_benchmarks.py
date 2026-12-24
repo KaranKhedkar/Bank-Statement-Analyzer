@@ -78,51 +78,45 @@ def forecast_prophet(
     use_log_yearly: bool = False
 ) -> Tuple[float, float, float]:
     """
-    Model D: Facebook Prophet with prediction intervals (point, lower, upper).
-    For high-volume continuous series (Total Spend, Transfers), applies log-stabilization
-    and 2nd-order Fourier yearly harmonics to accurately capture recurring annual peaks.
+    Model D: Tuned Facebook Prophet with prediction intervals (point, lower, upper).
+    Uses flat growth, sqrt variance stabilization, and strongly regularized yearly
+    Fourier seasonality (order=6, seasonality_prior_scale=0.1) gated on training
+    length (>= 12 months) and sparsity (zero_ratio < 0.35) to avoid overfitting
+    intermittent categories.
     """
     if len(train_df) < 3:
         pt = forecast_moving_average(train_df["y"].values)
         return pt, 0.0, pt * 1.5
     try:
         train_prophet = train_df.copy()
-        if use_log_yearly:
-            train_prophet["y"] = np.log1p(train_prophet["y"])
-            m = Prophet(
-                yearly_seasonality=2,
-                weekly_seasonality=False,
-                daily_seasonality=False,
-                seasonality_mode="additive",
-                changepoint_prior_scale=0.01,
-                interval_width=interval_width
-            )
-        else:
-            m = Prophet(
-                yearly_seasonality=False,
-                weekly_seasonality=False,
-                daily_seasonality=False,
-                seasonality_mode="multiplicative",
-                changepoint_prior_scale=0.05,
-                interval_width=interval_width
-            )
+        y_vals = np.maximum(pd.to_numeric(train_prophet["y"], errors="coerce").fillna(0.0).values, 0.0)
+        zero_ratio = float((y_vals == 0).mean())
+        use_yearly = len(train_prophet) >= 12 and zero_ratio < 0.35
+
+        train_prophet["y"] = np.sqrt(y_vals)
+        m = Prophet(
+            growth="flat",
+            yearly_seasonality=6 if use_yearly else False,
+            weekly_seasonality=False,
+            daily_seasonality=False,
+            seasonality_mode="additive",
+            changepoint_prior_scale=0.01,
+            seasonality_prior_scale=0.1,
+            n_changepoints=min(25, max(1, len(train_prophet) - 2)),
+            interval_width=interval_width,
+        )
         m.fit(train_prophet)
         future = m.make_future_dataframe(periods=1, freq="MS")
         fcst = m.predict(future)
         p_raw = float(fcst.iloc[-1]["yhat"])
         p_low = float(fcst.iloc[-1]["yhat_lower"])
         p_up = float(fcst.iloc[-1]["yhat_upper"])
-        
-        if use_log_yearly:
-            pred = float(np.expm1(p_raw))
-            lower = float(np.expm1(p_low))
-            upper = float(np.expm1(p_up))
-        else:
-            pred = p_raw
-            lower = p_low
-            upper = p_up
-            
-        return float(max(pred, 0.0)), float(max(lower, 0.0)), float(max(upper, 0.0))
+
+        pred = max(p_raw, 0.0) ** 2
+        lower = max(p_low, 0.0) ** 2
+        upper = max(p_up, 0.0) ** 2
+
+        return float(pred), float(lower), float(upper)
     except Exception:
         pt = forecast_moving_average(train_df["y"].values)
         return pt, 0.0, pt * 1.5
