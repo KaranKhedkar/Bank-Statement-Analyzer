@@ -485,8 +485,10 @@ From the code in `upload.py`, `anomalies.py`, and `rag.py`, the schema consists 
   - **3-Month Moving Average (Baseline)**: MAE `₹48,942.69`, RMSE `₹61,308.91`, WAPE **`129.82%`**
   - **SARIMA / ARIMA(1,0,0)**: MAE `₹42,885.51`, RMSE `₹53,903.45`, WAPE **`113.75%`**
   - **Holt-Winters (Damped Additive)**: MAE `₹39,013.38`, RMSE `₹51,729.82`, WAPE **`103.48%`**
-  - **Tuned Facebook Prophet (Selected)**: MAE **`₹15,734.79`**, RMSE **`₹24,059.08`**, WAPE **`41.74%`** *(tuned down from 84.30% via `growth="flat"`, `sqrt` transform, `yearly_seasonality=6`, `seasonality_prior_scale=0.1` with automatic sparsity gating)*.
-- **Caveat:** The tuning choices (`growth="flat"`, `sqrt` transform + regularized 6th-order Fourier yearly harmonics) were chosen on this same 19-month series, so there isn't a separate second-year validation split. Also, with `yearly_seasonality=6` on 12–18 monthly rows, 80% prediction intervals are tighter than nominal (PI80 coverage 14–29% on seasonal series vs 85.7% on sparse series).
+  - **Seasonal Naive (`y_{t-12}`, Selected for 12–23m)**: MAE **`₹15,342.71`**, RMSE **`₹23,974.06`**, WAPE **`40.70%`** (1.50 ms/fold, empirical typical range, `confidence="low"`).
+  - **Expanding Median**: MAE `₹34,258.13`, RMSE `₹51,122.76`, WAPE **`90.87%`**.
+  - **Prophet (Flat, No-Yearly `<24m`)**: MAE `₹35,564.19`, RMSE `₹50,600.18`, WAPE **`94.33%`** *(yearly Fourier gated to `>= 24` months to avoid overfitting)*.
+- **Key Audit Finding:** Earlier tuned Prophet (`yearly_seasonality=6`) scored `41.74%` WAPE by effectively memorizing `y_{t-12}` (~11 Fourier terms on 12–18 rows), collapsing PI80 coverage to 14–29%. Switching to honest `Seasonal Naive` + `Hurdle` (sparse `zero_ratio >= 0.35`, Groceries `94.15%`, Shopping `106.53%`) is simpler, faster, and non-overfitting. Frozen Nov 2026 holdout: `Seasonal Naive` predicts `₹10,167.21` for `total`.
 
 ### 3. Anomaly Detection (`anomaly_benchmark_results.json` & `anomaly_detection_model_comparison.md`)
 - **Dataset & Protocol:** Raw statements have no ground-truth fraud labels, so evaluation used **Controlled Synthetic Anomaly Injection**: **35 synthetic anomalies** injected into **696 real debit transactions** (`5.03%` contamination rate) across 4 types (10 global spikes, 10 category-relative spikes, 8 temporal outliers, 7 multivariate pattern outliers).
@@ -582,7 +584,7 @@ This is the **most important section before your interview**. Let's audit each o
   - *Evaluated against statistical and time-series baselines*: **Verified.** `Backend/models/anomaly_benchmarks.py` compares Isolation Forest vs Z-Score/IQR and LOF; `forecast_benchmarks.py` compares Prophet vs 3-Month Moving Average, SARIMA, and Holt-Winters.
 - **Important Nuance / Flagged Caveat:**
   - **Synthetic Anomaly Labels:** Your statement didn't have real fraud labels, so anomaly evaluation injected 35 synthetic anomalies into 696 real debits (`anomaly_benchmark_results.json`: Tuned Isolation Forest F1 `0.7407` vs Z-Score `0.4857` and LOF `0.1714`). **Never claim "74% real-world bank fraud detection."** Say *"evaluated via controlled synthetic anomaly injection across global, category-relative, and multivariate outliers."*
-  - **Forecasting Evaluation:** Walk-forward expanding-window validation across 7 test months showed Tuned Prophet achieved `41.74%` WAPE (down from `84.30%` prior to tuning) vs `103.48%` (Holt-Winters), `113.75%` (SARIMA), and `129.82%` (Moving Average). Note honestly that Prophet hyperparameter choices (`growth="flat"`, `sqrt`, 6th-order harmonics, `sps=0.1`) were tuned on the same 19-month series.
+  - **Forecasting Evaluation:** Walk-forward expanding-window validation across 7 test months showed tuning Prophet cut WAPE from `84.30%` to `41.74%` — *but* auditing against a 1-line `Seasonal Naive (y_{t-12})` baseline (`40.70%` WAPE) caught that 6 Fourier pairs on 12–18 rows was memorizing last year. Production now uses `Seasonal Naive` (`confidence="low"`) for 12–23m continuous series, `Hurdle` (`p × median`) for sparse series, and gates Prophet yearly seasonality to `>= 24` months.
 - **Likely Follow-Up Questions:**
   1. Why did LOF perform so poorly (`0.1714` F1) compared to Isolation Forest?
   2. Why use WAPE instead of MAPE or RMSE alone?
@@ -707,7 +709,7 @@ This is the **most important section before your interview**. Let's audit each o
 > Discretionary categories like Shopping or Travel often have months with ₹0 spend. MAPE divides error by actual spend (`|y - yhat| / y`), which divides by zero and blows up. WAPE divides total absolute error by total actual spend (`sum(|y - yhat|) / sum(y)`), avoiding division-by-zero instability.
 
 **Q27. Why choose Prophet over Moving Average, SARIMA, Holt-Winters, or LSTM?**
-> On total monthly spend, Tuned Prophet had the lowest WAPE (`41.74%` vs `103.48%` Holt-Winters, `113.75%` SARIMA, `129.82%` Moving Average; down from `84.30%` prior to tuning), gave native 80% uncertainty intervals (which Moving Average and Holt-Winters lack), and didn't suffer convergence warnings on sparse series like SARIMA. We excluded LSTM because 12–24 monthly points is far too small for thousands of neural network weights and causes heavy overfitting.
+> We benchmarked Moving Average (`129.82%`), SARIMA (`113.75%`), Holt-Winters (`103.48%`), Expanding Median (`90.87%`), Prophet (`84.30%` → tuned `41.74%` with `y6`), and Seasonal Naive (`40.70%`). When we caught that `yearly_seasonality=6` on 12–18 monthly rows was just memorizing `y_{t-12}` and ruining interval calibration, we honestly switched 12–23m continuous series to **Seasonal Naive (`confidence="low"`)**, sparse series to **Hurdle (`p × median`)**, and gated Prophet yearly seasonality to `>= 24` months. We excluded LSTM because 19 monthly rows guarantees severe overfitting.
 
 ---
 
@@ -799,7 +801,7 @@ This is the **most important section before your interview**. Let's audit each o
      - Local Active (L1+L2): 976/981 (99.49% coverage) @ 94.57% acc (923/976)
      - Final End-to-End (incl. 5 passive defaults): 928/981 = 94.60%, Macro F1=0.9250
   2. Forecasting (19-month SBI debits, 7 walk-forward test months):
-     - Tuned Prophet: 41.74% WAPE (MAE ₹15,735) vs Holt-Winters 103.48%,
+     - Seasonal Naive (12-23m): 40.70% WAPE (MAE ₹15,343) vs Median 90.87%,
        SARIMA 113.75%, Moving Avg 129.82%. Gives native 80% uncertainty bounds.
   3. Anomaly Detection (696 debits + 35 synthetic anomalies, NOT real fraud):
      - Tuned IsoForest (0.065 contam + cat_ratio): F1=0.7407, Rec=85.71%, AUC=0.9804

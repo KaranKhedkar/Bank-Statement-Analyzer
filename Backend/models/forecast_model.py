@@ -46,14 +46,60 @@ def build_category_series(transactions: list[dict]) -> dict[str, pd.DataFrame]:
 # ── Step 2: Choose model per category ────────────────────────────────────────
 def choose_model(monthly_df: pd.DataFrame) -> str:
     months = monthly_df["month"].nunique()
-    if months >= MIN_MONTHS_SEASONAL:
-        return "prophet_full"
-    elif months >= MIN_MONTHS_PROPHET:
-        return "prophet_basic"
-    else:
-        return "weighted_avg"
+    amounts = np.maximum(pd.to_numeric(monthly_df["amount"], errors="coerce").fillna(0.0).values, 0.0)
+    zero_ratio = float((amounts == 0).mean()) if len(amounts) > 0 else 0.0
 
-# ── Step 3a: Prophet forecast ─────────────────────────────────────────────────
+    if months < MIN_MONTHS_PROPHET:
+        return "weighted_avg"
+    if zero_ratio >= 0.35:
+        return "hurdle_intermittent"
+    if months >= 24:
+        return "prophet_full"
+    # With 12-23 months (1 to <2 full cycles), yearly Fourier harmonics overfit;
+    # prefer honest Seasonal Naive (y_{t-12}) labelled as low-confidence.
+    if months >= 12:
+        return "seasonal_naive"
+    return "prophet_basic"
+
+# ── Step 3a: Honest Seasonal Naive forecast (y_{t-12} + empirical range) ─────
+def forecast_seasonal_naive(monthly_df: pd.DataFrame) -> list[dict]:
+    df_s = monthly_df.copy()
+    df_s["month"] = pd.to_datetime(df_s["month"])
+    df_s["amount"] = np.maximum(pd.to_numeric(df_s["amount"], errors="coerce").fillna(0.0), 0.0)
+    df_s = df_s.sort_values("month").reset_index(drop=True)
+
+    hist_map = dict(zip(df_s["month"], df_s["amount"]))
+    # Empirical out-of-sample typical error band from available YoY pairs
+    yoy_errors = []
+    for d, y in zip(df_s["month"], df_s["amount"]):
+        prev_d = d - relativedelta(months=12)
+        if prev_d in hist_map:
+            yoy_errors.append(abs(float(y) - float(hist_map[prev_d])))
+    if len(yoy_errors) >= 2:
+        band = float(np.quantile(yoy_errors, 0.80))
+    elif len(yoy_errors) == 1:
+        band = float(yoy_errors[0])
+    else:
+        band = float(np.std(df_s["amount"].values))
+
+    last_date = df_s["month"].max()
+    fallback = float(np.median(df_s["amount"].values))
+    results = []
+    for i in range(1, 7):
+        target_month = (last_date + relativedelta(months=i)).replace(day=1)
+        ref_month = target_month - relativedelta(months=12)
+        pred = float(hist_map.get(ref_month, fallback))
+        results.append({
+            "month": target_month.strftime("%Y-%m-%d"),
+            "predicted_amount": round(max(pred, 0.0), 2),
+            "lower_bound":      round(max(pred - band, 0.0), 2),
+            "upper_bound":      round(pred + band, 2),
+            "model": "seasonal_naive",
+            "confidence": "low",
+        })
+    return results
+
+# ── Step 3b: Prophet forecast (no high-order Fourier on <24 months) ──────────
 def forecast_prophet(monthly_df: pd.DataFrame, model_type: str) -> list[dict]:
     prophet_df = monthly_df.rename(columns={"month": "ds", "amount": "y"}).copy()
     prophet_df["y"] = np.maximum(pd.to_numeric(prophet_df["y"], errors="coerce").fillna(0.0), 0.0)
@@ -61,11 +107,9 @@ def forecast_prophet(monthly_df: pd.DataFrame, model_type: str) -> list[dict]:
     n_months = len(prophet_df)
     zero_ratio = float((prophet_df["y"] == 0).mean())
 
-    # Adaptive seasonality gating (strictly from historical data):
-    # - Enable regularized 6th-order yearly Fourier seasonality only when history >= 12 months
-    #   and the series is not overly sparse/intermittent (zero_ratio < 0.35).
-    use_yearly = (model_type == "prophet_full") and (n_months >= 12) and (zero_ratio < 0.35)
-    yearly_seasonality = 6 if use_yearly else False
+    # Only enable low-order yearly seasonality once at least 2 full annual cycles (>=24 months) exist
+    use_yearly = (model_type == "prophet_full") and (n_months >= 24) and (zero_ratio < 0.35)
+    yearly_seasonality = 2 if use_yearly else False
 
     # Variance stabilization: sqrt avoids log1p under-prediction bias while compressing spikes
     prophet_df["y"] = np.sqrt(prophet_df["y"])
@@ -76,9 +120,9 @@ def forecast_prophet(monthly_df: pd.DataFrame, model_type: str) -> list[dict]:
         weekly_seasonality=False,
         daily_seasonality=False,
         seasonality_mode="additive",
-        interval_width=0.80,          # 80% confidence band (Lower/Upper bounds)
+        interval_width=0.80,
         changepoint_prior_scale=0.01,
-        seasonality_prior_scale=0.1,  # Strong regularization prevents overfitting short histories
+        seasonality_prior_scale=0.5,
         n_changepoints=min(25, max(1, n_months - 2)),
     )
     model.fit(prophet_df)
@@ -105,7 +149,47 @@ def forecast_prophet(monthly_df: pd.DataFrame, model_type: str) -> list[dict]:
         })
     return results
 
-# ── Step 3b: Weighted average forecast ───────────────────────────────────────
+# ── Step 3b: Two-part Hurdle forecast for sparse/intermittent series ──────────
+def forecast_hurdle(monthly_df: pd.DataFrame) -> list[dict]:
+    amounts = np.maximum(pd.to_numeric(monthly_df["amount"], errors="coerce").fillna(0.0).values, 0.0)
+    p_occ = float(np.mean(amounts > 0))
+    pos = amounts[amounts > 0]
+    mag = float(np.median(pos)) if len(pos) > 0 else 0.0
+    pred = max(p_occ * mag, 0.0)
+    std = float(np.std(amounts)) if len(amounts) > 1 else pred * 0.20
+
+    last_date = pd.to_datetime(monthly_df["month"]).max()
+    results = []
+    for i in range(1, 7):
+        month = (last_date + relativedelta(months=i)).replace(day=1)
+        results.append({
+            "month": month.strftime("%Y-%m-%d"),
+            "predicted_amount": round(pred, 2),
+            "lower_bound":      round(max(pred - std, 0.0), 2),
+            "upper_bound":      round(pred + std, 2),
+            "model": "hurdle_intermittent",
+        })
+    return results
+
+# ── Step 3c: ADIDA rolling 3-month budget forecast for sparse categories ─────
+def forecast_rolling_3m(monthly_df: pd.DataFrame) -> dict:
+    amounts = np.maximum(pd.to_numeric(monthly_df["amount"], errors="coerce").fillna(0.0).values, 0.0)
+    zero_ratio = float((amounts == 0).mean()) if len(amounts) > 0 else 0.0
+    if zero_ratio >= 0.35:
+        pos = amounts[amounts > 0]
+        p_occ = float(np.mean(amounts > 0))
+        monthly_est = p_occ * (float(np.median(pos)) if len(pos) > 0 else 0.0)
+        method = "hurdle_3m"
+    else:
+        monthly_est = float(np.mean(amounts)) if len(amounts) > 0 else 0.0
+        method = "mean_3m"
+    return {
+        "predicted_3m_budget": round(max(monthly_est * 3.0, 0.0), 2),
+        "monthly_equivalent": round(max(monthly_est, 0.0), 2),
+        "method": method,
+    }
+
+# ── Step 3d: Weighted average forecast ───────────────────────────────────────
 def forecast_weighted_avg(monthly_df: pd.DataFrame) -> list[dict]:
     amounts = monthly_df["amount"].values
     n = len(amounts)
@@ -155,7 +239,11 @@ def predict_all_categories(transactions: list[dict]) -> dict[str, list[dict]]:
         model_type = choose_model(monthly_df)
 
         try:
-            if model_type in ("prophet_full", "prophet_basic"):
+            if model_type == "hurdle_intermittent":
+                predictions = forecast_hurdle(monthly_df)
+            elif model_type == "seasonal_naive":
+                predictions = forecast_seasonal_naive(monthly_df)
+            elif model_type in ("prophet_full", "prophet_basic"):
                 predictions = forecast_prophet(monthly_df, model_type)
             else:
                 predictions = forecast_weighted_avg(monthly_df)

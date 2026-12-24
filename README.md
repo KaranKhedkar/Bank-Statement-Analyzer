@@ -147,44 +147,44 @@ A **3-Tier Cascade Architecture**:
 
 ---
 
-### 2. Time-Series Forecasting: Facebook Prophet Justification
+### 2. Time-Series Forecasting: Honest Baseline Audit & Adaptive Routing
 
 #### The Problem:
-Personal bank statements typically contain short time horizons (12 to 24 monthly observations) with irregular consumer spending spikes (tuition payments, annual insurance, festival shopping).
+Personal bank statements contain short horizons (12 to 24 monthly observations), intermittent zero-spend months, and sharp lump-sum spikes (e.g. annual fees, pass-through P2P transfers).
 
-#### Models Compared:
-To justify the selection of **Facebook Prophet**, four statistical and machine learning approaches were implemented and evaluated across a 7-month test split on our 19-month bank statement dataset:
+#### Models Compared (7-fold expanding-window walk-forward on 19-month SBI debits):
 
-| Model | MAE (₹) | RMSE (₹) | WAPE (%) | Latency (ms) | Uncertainty Bounds? | Irregular Trend Handling |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Model A: 3-Month Moving Average (Baseline)** | 48,942.69 | 61,308.91 | 129.82% | **0.03 ms** | ❌ No | ❌ Severe lag on shifts |
-| **Model B: SARIMA / ARIMA(1,0,0)** | 42,885.51 | 53,903.45 | 113.75% | 5.22 ms | ⚠️ Variance-based only | ❌ Assumes stationarity |
-| **Model C: Holt-Winters (Damped Additive)** | 39,013.38 | 51,729.82 | 103.48% | 13.16 ms | ❌ No | ⚠️ Rigid exponential trend |
-| **Model D: Facebook Prophet (Selected)** | **15,734.79** | **24,059.08** | **41.74%** | 186.71 ms | ✅ **Native Bayesian Intervals** | ✅ **Flat growth + regularized Fourier** |
+| Model | MAE (₹) | RMSE (₹) | WAPE (%) | Latency (ms) | Notes |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Seasonal Naive (`y_{t-12}`)** *(Selected 12–23m)* | **15,342.71** | **23,974.06** | **40.70%** | **1.50 ms** | Low-confidence + empirical YoY typical range |
+| **Expanding Median** | 34,258.13 | 51,122.76 | 90.87% | 0.06 ms | Simple robust baseline |
+| **Prophet (Flat, No-Yearly `<24m`)** | 35,564.19 | 50,600.18 | 94.33% | 161.62 ms | Yearly Fourier gated to `>= 24` months |
+| **Holt-Winters (Damped Additive)** | 39,013.38 | 51,729.82 | 103.48% | 14.38 ms | Rigid exponential trend |
+| **SARIMA / ARIMA(1,0,0)** | 42,885.51 | 53,903.45 | 113.75% | 10.36 ms | Convergence instability on sparse series |
+| **3-Month Moving Average (Baseline)** | 48,942.69 | 61,308.91 | 129.82% | 0.03 ms | Severe lag on shifts |
 
 ```
-Forecasting Error Comparison (WAPE % - Lower is Better):
-[Prophet Tuned]  ██████████ 41.74%
+Total Spend Forecasting Error (WAPE % - Lower is Better):
+[Seasonal Naive] ██████████ 40.70%
+[Exp. Median]    ██████████████████████ 90.87%
+[Prophet Flat]   ███████████████████████ 94.33%
 [Holt-Winters]   █████████████████████████ 103.48%
 [SARIMA]         ████████████████████████████ 113.75%
 [Moving Average] ████████████████████████████████ 129.82%
 ```
 
-#### Tuned Prophet Configuration (`growth="flat"`, `sqrt` transform, `seasonality_prior_scale=0.1`):
-- **Continuous series** (`n_months >= 12` & `zero_ratio < 0.35`): 6th-order yearly Fourier seasonality (`yearly_seasonality=6`), capturing recurring annual peaks (e.g. July ₹115,270 predicted vs ₹135,263 actual).
-- **Sparse/short series** (`zero_ratio >= 0.35` or `n_months < 12`): disables yearly seasonality automatically to avoid overfitting one-off spikes.
-- **Category-level WAPE (Prophet only):** Total **41.74%** (MAE ₹15,734.79) · P2P Transfers **45.18%** (MAE ₹12,393.38) · Food & Dining **46.02%** (MAE ₹531.07) · Groceries **98.27%** (MAE ₹312.23) · Shopping **105.39%** (MAE ₹953.55).
-
-#### Why Facebook Prophet Was Selected:
-1. **Lowest Forecasting Error**: Outperforms all baselines with the lowest MAE (₹15,734.79) and lowest WAPE (41.74%), reducing error by **61.74 percentage points** over Holt-Winters and cutting the initial Prophet error (84.30%) in half.
-2. **Native Uncertainty Quantification**: Crucial for personal finance, Prophet generates Bayesian confidence intervals (`yhat_lower`, `yhat_upper`). Users can see their realistic optimistic and pessimistic monthly budget ranges.
-3. **Robustness to Non-Stationary Consumer Spending**: Prophet’s piece-wise linear growth and changepoint priors adapt smoothly to sudden lifestyle adjustments or salary revisions without requiring differencing or manual variance transformations.
-4. **Non-Negative Lower Bounds**: Standard ARIMA models frequently project negative spending into the future during down-trend cycles, which is mathematically invalid for personal expenses.
+#### Key Engineering Audit Findings:
+- **Caught Overfitting in Prophet**: Tuning Prophet (`yearly_seasonality=6`, `growth="flat"`, `sqrt`, `sps=0.1`) cut WAPE from **84.30% → 41.74%**, *but* auditing against a 1-line **Seasonal Naive (`y_{t-12}`)** baseline revealed it was just memorizing last year (~11 Fourier params on 12–18 rows) while collapsing 80% interval coverage (`14–29%`). Seasonal Naive actually beat it (**40.70%**).
+- **Adaptive Production Routing** (`Backend/models/forecast_model.py`):
+  - `< 3 months`: Weighted Moving Average (`weighted_avg`).
+  - `zero_ratio >= 0.35`: Two-part **Hurdle (`p × median`)** — **94.15% WAPE** on `Groceries` (0.35 ms), **106.53%** on `Shopping` (0.31 ms).
+  - `12–23 months`, continuous: **Seasonal Naive (`y_{t-12}`)** labelled `confidence="low"` with empirical YoY typical error range (**40.70%** `total`, **44.30%** `P2P Transfers`, **48.86%** `Food & Dining`).
+  - `>= 24 months`, continuous: **Prophet** with low-order `yearly_seasonality=2` (`sps=0.5`).
+- **Rejected Lagged Regressors**: Same-month `credit`/`debit` correlation is **`+0.9984`** (pass-through account); strictly lagged credit/debit/balance features had correlation `≈ 0` and degraded WAPE (`42.47%–51.20%`).
+- **Frozen Holdout (Nov 2026)**: Prediction frozen on `2025-04`..`2026-10` data — Seasonal Naive predicts **₹10,167.21** for `total` (typical range `₹0–₹27,505`).
 
 #### Why Not Deep Learning (LSTM / GRU / Transformers)?
-- **Sample Size Scarcity**: Personal bank statements yield 12 to 24 monthly data points. LSTMs and recurrent neural networks require thousands of sequential steps to tune gating parameters effectively.
-- **Extreme Overfitting**: Training multi-layer neural networks on $N < 30$ results in catastrophic memorization and poor out-of-sample generalization.
-- **Black Box Nature**: LSTMs lack interpretable decomposition into base trend, holiday effects, and seasonality, making them unexplainable to consumers.
+- **Sample Size Scarcity**: Personal bank statements yield 12 to 24 monthly data points. LSTMs require thousands of sequential steps to tune gating parameters effectively without catastrophic overfitting.
 
 ---
 
