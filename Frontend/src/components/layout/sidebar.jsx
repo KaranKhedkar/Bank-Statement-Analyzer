@@ -6,13 +6,13 @@ import {
   ReceiptText,
   TrendingUp,
   ShieldAlert,
-  Cpu,
   LogOut,
   Settings,
-  Sparkles,
+  MessageSquare,
   PieChart
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
+import Logo from "../ui/Logo";
 
 export default function Sidebar() {
   const navigate = useNavigate();
@@ -28,9 +28,7 @@ export default function Sidebar() {
     { 
       path: "/dashboard/copilot", 
       label: "AI Copilot", 
-      icon: Sparkles, 
-      badge: "AI Agent",
-      glow: true 
+      icon: MessageSquare,
     },
     { path: "/dashboard/upload", label: "Upload Data", icon: UploadCloud },
     {
@@ -48,18 +46,8 @@ export default function Sidebar() {
     <aside className="w-64 h-screen bg-stone-950/40 backdrop-blur-xl border-r border-white/5 flex flex-col font-sans shrink-0 relative z-20">
       {/* Brand & Logo Area */}
       <div className="h-20 flex items-center px-6 border-b border-white/5">
-        <Link to="/dashboard/overview" className="flex items-center gap-2.5 group cursor-pointer select-none">
-          <div className="w-8 h-8 rounded-xl bg-linear-to-br from-indigo-500 via-indigo-600 to-purple-600 p-[1px] shadow-[0_0_15px_rgba(99,102,241,0.3)]">
-            <div className="w-full h-full bg-stone-950 rounded-[11px] flex items-center justify-center">
-              <Cpu size={15} className="text-indigo-400" />
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-bold text-sm text-white tracking-tight">FinSight AI</span>
-            <span className="text-[10px] font-mono text-stone-500 px-1.5 py-0.5 rounded bg-white/5 border border-white/5">
-              v3.0-ML
-            </span>
-          </div>
+        <Link to="/dashboard/overview" className="cursor-pointer">
+          <Logo size={32} showText={true} />
         </Link>
       </div>
 
@@ -90,20 +78,15 @@ export default function Sidebar() {
                 <>
                   {/* Glowing Left Indicator for Active State */}
                   {isActive && (
-                    <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-1/2 bg-indigo-500 rounded-r-md shadow-[0_0_10px_rgba(79,70,229,0.8)]"></div>
+                    <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 bg-indigo-500 rounded-r-full"></div>
                   )}
 
                   <Icon
-                    size={18}
-                    className={isActive ? "text-indigo-400" : (item.glow ? "text-purple-400" : "text-stone-500")}
-                    strokeWidth={isActive ? 2.5 : 2}
+                    size={17}
+                    className={isActive ? "text-indigo-400" : "text-stone-500"}
+                    strokeWidth={isActive ? 2.25 : 1.9}
                   />
                   <span className="flex-1 text-left">{item.label}</span>
-                  {item.badge && (
-                    <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                      {item.badge}
-                    </span>
-                  )}
                 </>
               )}
             </NavLink>

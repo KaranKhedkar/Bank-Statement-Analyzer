@@ -239,20 +239,26 @@
 
 
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   UploadCloud, FileText, FileSpreadsheet,
-  CheckCircle2, AlertCircle, Loader2, X
+  CheckCircle2, AlertCircle, Loader2, X,
+  Trash2, ChevronDown, ChevronUp
 } from 'lucide-react';
-import { uploadBankStatement, getTransactions } from '../lib/api';
+import {
+  uploadBankStatement,
+  getTransactions,
+  getUploads,
+  deleteUpload,
+  deleteTransaction
+} from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
 
 
 export default function UploadData() {
   const navigate = useNavigate()
-  const { setUploadResult, setTransactions, setIsProcessing , reset} = useAppStore()
-  
+  const { setUploadResult, setTransactions, setIsProcessing, reset } = useAppStore()
 
   const [dragActive, setDragActive] = useState(false);
   const [file, setFile] = useState(null);
@@ -261,6 +267,115 @@ export default function UploadData() {
   const [errorMsg, setErrorMsg] = useState('');
   const [bankDetected, setBankDetected] = useState(null);
   const [txnCount, setTxnCount] = useState(0);
+
+  // Uploaded statements & transactions management state
+  const [uploads, setUploads] = useState([]);
+  const [isLoadingUploads, setIsLoadingUploads] = useState(true);
+  const [expandedUploadId, setExpandedUploadId] = useState(null);
+  const [uploadTxns, setUploadTxns] = useState({});
+  const [loadingTxnId, setLoadingTxnId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingUploadId, setDeletingUploadId] = useState(null);
+  const [deletingTxnId, setDeletingTxnId] = useState(null);
+  const [listError, setListError] = useState('');
+
+  const fetchUploadsList = useCallback(async () => {
+    setIsLoadingUploads(true);
+    setListError('');
+    try {
+      const data = await getUploads();
+      setUploads(data.uploads || []);
+    } catch (err) {
+      setListError(err.message || 'Could not load uploaded statements');
+    } finally {
+      setIsLoadingUploads(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchUploadsList();
+  }, [fetchUploadsList]);
+
+  const syncStoreWithUploads = async (remainingUploads) => {
+    if (!remainingUploads.length) {
+      reset();
+      return;
+    }
+    try {
+      const all = [];
+      for (const u of remainingUploads) {
+        const res = await getTransactions(u.id);
+        all.push(...(res.transactions || []));
+      }
+      setTransactions(all);
+    } catch (err) {
+      console.error('Failed to sync store after delete:', err);
+    }
+  };
+
+  const toggleExpandUpload = async (uploadId) => {
+    if (expandedUploadId === uploadId) {
+      setExpandedUploadId(null);
+      return;
+    }
+    setExpandedUploadId(uploadId);
+    if (!uploadTxns[uploadId]) {
+      setLoadingTxnId(uploadId);
+      try {
+        const data = await getTransactions(uploadId);
+        setUploadTxns((prev) => ({ ...prev, [uploadId]: data.transactions || [] }));
+      } catch (err) {
+        setListError(err.message || 'Failed to load transactions');
+      } finally {
+        setLoadingTxnId(null);
+      }
+    }
+  };
+
+  const handleDeleteUpload = async (uploadId) => {
+    setDeletingUploadId(uploadId);
+    setListError('');
+    try {
+      await deleteUpload(uploadId);
+      const remaining = uploads.filter((u) => u.id !== uploadId);
+      setUploads(remaining);
+      setUploadTxns((prev) => {
+        const next = { ...prev };
+        delete next[uploadId];
+        return next;
+      });
+      if (expandedUploadId === uploadId) setExpandedUploadId(null);
+      setConfirmDeleteId(null);
+      await syncStoreWithUploads(remaining);
+    } catch (err) {
+      setListError(err.message || 'Failed to delete statement');
+    } finally {
+      setDeletingUploadId(null);
+    }
+  };
+
+  const handleDeleteTransaction = async (uploadId, txnId) => {
+    setDeletingTxnId(txnId);
+    setListError('');
+    try {
+      await deleteTransaction(txnId);
+      setUploadTxns((prev) => ({
+        ...prev,
+        [uploadId]: (prev[uploadId] || []).filter((t) => t.id !== txnId),
+      }));
+      const updatedUploads = uploads.map((u) =>
+        u.id === uploadId
+          ? { ...u, total_transactions: Math.max(0, (u.total_transactions || 1) - 1) }
+          : u
+      );
+      setUploads(updatedUploads);
+      await syncStoreWithUploads(updatedUploads);
+    } catch (err) {
+      setListError(err.message || 'Failed to delete transaction');
+    } finally {
+      setDeletingTxnId(null);
+    }
+  };
 
   const handleDrag = (e) => {
     e.preventDefault();
@@ -319,15 +434,14 @@ export default function UploadData() {
       clearInterval(interval)
       setProgress(95)
 
-      // Fetch all transactions for this upload
-      const txnData = await getTransactions(result.upload_id)
+      // Refresh uploads list and sync ALL uploaded statements into store
+      const allUploadsData = await getUploads();
+      const allUploads = allUploadsData.uploads || [];
+      setUploads(allUploads);
+      setUploadResult(result);
+      await syncStoreWithUploads(allUploads);
 
       setProgress(100)
-
-      // Save to store
-      setUploadResult(result)
-      setTransactions(txnData.transactions)
-
       setBankDetected(result.bank_detected)
       setTxnCount(result.total_transactions)
       setUploadState('success')
@@ -452,9 +566,9 @@ export default function UploadData() {
               {uploadState === 'idle' && (
                 <button
                   onClick={runPipeline}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition-colors shadow-[0_0_15px_rgba(79,70,229,0.3)] border border-indigo-500"
+                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors border border-indigo-500/40 cursor-pointer"
                 >
-                  Run ML Pipeline
+                  Process Statement
                 </button>
               )}
 
@@ -467,7 +581,7 @@ export default function UploadData() {
 
               {uploadState === 'success' && (
                 <button
-                  onClick={() => navigate('/categories')}
+                  onClick={() => navigate('/dashboard/categories')}
                   className="px-5 py-2.5 rounded-xl bg-teal-500/10 text-teal-400 border border-teal-500/20 text-sm font-bold hover:bg-teal-500/20 transition-colors"
                 >
                   View Analysis Results →
@@ -496,22 +610,179 @@ export default function UploadData() {
         )}
       </div>
 
+      {/* Uploaded Statements & Transactions */}
+      <div className="bg-stone-900/50 backdrop-blur-md rounded-3xl border border-white/5 overflow-hidden">
+        <div className="px-6 py-4 border-b border-white/5 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-white">Uploaded Statements</h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Expand a statement to view or delete individual transactions, or remove the entire file.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-stone-500">
+            {uploads.length} {uploads.length === 1 ? 'file' : 'files'}
+          </span>
+        </div>
+
+        {listError && (
+          <p className="mx-6 mt-4 text-xs text-rose-400 font-mono bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
+            {listError}
+          </p>
+        )}
+
+        {isLoadingUploads ? (
+          <div className="py-10 flex items-center justify-center gap-2 text-xs text-stone-400">
+            <Loader2 size={15} className="animate-spin text-indigo-400" />
+            <span>Loading uploaded statements...</span>
+          </div>
+        ) : uploads.length === 0 ? (
+          <div className="py-10 text-center text-xs text-stone-500">
+            No uploaded statements yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-white/5">
+            {uploads.map((u) => {
+              const isExpanded = expandedUploadId === u.id;
+              const txns = uploadTxns[u.id] || [];
+              const isConfirming = confirmDeleteId === u.id;
+              const isDeleting = deletingUploadId === u.id;
+              const uploadDate = u.created_at
+                ? new Date(u.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                : null;
+
+              return (
+                <div key={u.id}>
+                  <div className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-stone-800/80 border border-white/5 flex items-center justify-center shrink-0">
+                        {u.file_name?.toLowerCase().endsWith('.csv') ? (
+                          <FileSpreadsheet size={16} className="text-emerald-400" />
+                        ) : (
+                          <FileText size={16} className="text-rose-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{u.file_name}</p>
+                        <p className="text-xs text-stone-500 font-mono mt-0.5 flex items-center gap-2 flex-wrap">
+                          {u.bank_detected && <span className="text-indigo-400">{u.bank_detected}</span>}
+                          <span>{u.total_transactions ?? 0} transactions</span>
+                          {uploadDate && <span>• {uploadDate}</span>}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => toggleExpandUpload(u.id)}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stone-800/70 hover:bg-stone-800 text-stone-300 text-xs font-medium border border-white/5 transition-colors cursor-pointer"
+                      >
+                        {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        <span>{isExpanded ? 'Hide' : 'View'}</span>
+                      </button>
+
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => handleDeleteUpload(u.id)}
+                            disabled={isDeleting}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                          >
+                            {isDeleting && <Loader2 size={12} className="animate-spin" />}
+                            <span>Confirm</span>
+                          </button>
+                          <button
+                            onClick={() => setConfirmDeleteId(null)}
+                            disabled={isDeleting}
+                            className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-medium transition-colors cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmDeleteId(u.id)}
+                          className="p-1.5 rounded-lg text-stone-400 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition-colors cursor-pointer"
+                          title="Delete statement"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Expanded Transactions Table */}
+                  {isExpanded && (
+                    <div className="bg-stone-950/50 border-t border-white/5 px-6 py-4">
+                      {loadingTxnId === u.id ? (
+                        <div className="py-6 flex items-center justify-center gap-2 text-xs text-stone-400">
+                          <Loader2 size={14} className="animate-spin text-indigo-400" />
+                          <span>Loading transactions...</span>
+                        </div>
+                      ) : txns.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-stone-500">No transactions in this statement.</p>
+                      ) : (
+                        <div className="max-h-80 overflow-y-auto rounded-xl border border-white/5">
+                          <table className="w-full text-left text-xs">
+                            <thead className="sticky top-0 bg-stone-900 text-stone-500 uppercase text-[10px] tracking-wider">
+                              <tr>
+                                <th className="px-4 py-2.5">Date</th>
+                                <th className="px-4 py-2.5">Description</th>
+                                <th className="px-4 py-2.5">Category</th>
+                                <th className="px-4 py-2.5 text-right">Amount</th>
+                                <th className="px-3 py-2.5 text-right w-10"></th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/5">
+                              {txns.map((t) => (
+                                <tr key={t.id} className="hover:bg-white/[0.02]">
+                                  <td className="px-4 py-2.5 font-mono text-stone-400 whitespace-nowrap">{t.date}</td>
+                                  <td className="px-4 py-2.5 text-stone-200 max-w-xs truncate">{t.description || t.raw_description}</td>
+                                  <td className="px-4 py-2.5 text-stone-400 whitespace-nowrap">{t.category || 'Uncategorized'}</td>
+                                  <td className={`px-4 py-2.5 font-mono text-right whitespace-nowrap ${t.type === 'credit' ? 'text-teal-400' : 'text-stone-200'}`}>
+                                    {t.type === 'credit' ? '+' : ''}₹{Number(t.amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-right">
+                                    <button
+                                      onClick={() => handleDeleteTransaction(u.id, t.id)}
+                                      disabled={deletingTxnId === t.id}
+                                      className="p-1 rounded-md text-stone-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-40"
+                                      title="Delete transaction"
+                                    >
+                                      {deletingTxnId === t.id ? (
+                                        <Loader2 size={13} className="animate-spin" />
+                                      ) : (
+                                        <Trash2 size={13} />
+                                      )}
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Info Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-stone-900/30 border border-white/5 rounded-2xl p-6">
           <h4 className="text-sm font-bold text-white mb-2">Data Privacy & Security</h4>
           <p className="text-xs text-stone-500 leading-relaxed">
-            All uploaded statements are processed entirely in memory. Raw data is instantly tokenized and anonymized before entering the Prophet and Isolation Forest models. No PII is permanently stored.
+            Statements are parsed and categorized locally on the server before being saved to your account in Supabase with Row-Level Security (RLS), so only you can access your transactions.
           </p>
         </div>
         <div className="bg-stone-900/30 border border-white/5 rounded-2xl p-6">
           <h4 className="text-sm font-bold text-white mb-2">Supported Schema</h4>
-          <p className="text-xs text-stone-500 leading-relaxed mb-3">
-            For CSV uploads, ensure your data contains at least a Date, Description, and Amount column. The ML engine will auto-map standard bank export formats.
+          <p className="text-xs text-stone-500 leading-relaxed">
+            For CSV uploads, include at least Date, Description, and Amount columns. Standard Indian bank export formats are mapped automatically.
           </p>
-          <button className="text-xs font-bold text-indigo-400 hover:text-indigo-300 transition-colors">
-            Download sample template →
-          </button>
         </div>
       </div>
     </div>

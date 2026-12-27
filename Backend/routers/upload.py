@@ -375,3 +375,75 @@ async def get_transactions(
         .execute()
 
     return {"transactions": result.data}
+
+
+@router.get("/uploads")
+async def list_uploads(authorization: str = Header(None)):
+    """List all uploaded statements belonging to the authenticated user."""
+    user_supabase, user_id = get_user_supabase(authorization)
+    try:
+        result = user_supabase.table("uploads")\
+            .select("id, file_name, bank_detected, total_transactions, created_at")\
+            .eq("user_id", user_id)\
+            .order("created_at", desc=True)\
+            .execute()
+    except Exception:
+        result = user_supabase.table("uploads")\
+            .select("id, file_name, bank_detected, total_transactions")\
+            .eq("user_id", user_id)\
+            .execute()
+    return {"uploads": result.data or []}
+
+
+@router.delete("/uploads/{upload_id}")
+async def delete_upload(
+    upload_id: str,
+    authorization: str = Header(None)
+):
+    """Delete an uploaded statement along with its transactions and anomalies."""
+    user_supabase, user_id = get_user_supabase(authorization)
+
+    existing = user_supabase.table("uploads")\
+        .select("id")\
+        .eq("id", upload_id)\
+        .eq("user_id", user_id)\
+        .execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Upload not found or unauthorized")
+
+    # Delete child rows first to satisfy any foreign key constraints
+    user_supabase.table("anomalies").delete().eq("upload_id", upload_id).eq("user_id", user_id).execute()
+    user_supabase.table("transactions").delete().eq("upload_id", upload_id).eq("user_id", user_id).execute()
+    user_supabase.table("uploads").delete().eq("id", upload_id).eq("user_id", user_id).execute()
+
+    return {"status": "deleted", "upload_id": upload_id}
+
+
+@router.delete("/transactions/{transaction_id}")
+async def delete_transaction(
+    transaction_id: str,
+    authorization: str = Header(None)
+):
+    """Delete a single transaction belonging to the authenticated user."""
+    user_supabase, user_id = get_user_supabase(authorization)
+
+    existing = user_supabase.table("transactions")\
+        .select("id, upload_id")\
+        .eq("id", transaction_id)\
+        .eq("user_id", user_id)\
+        .execute()
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Transaction not found or unauthorized")
+
+    upload_id = existing.data[0].get("upload_id")
+
+    user_supabase.table("anomalies").delete().eq("transaction_id", transaction_id).eq("user_id", user_id).execute()
+    user_supabase.table("transactions").delete().eq("id", transaction_id).eq("user_id", user_id).execute()
+
+    # Keep parent upload's total_transactions count accurate
+    if upload_id:
+        rem = user_supabase.table("transactions").select("id").eq("upload_id", upload_id).eq("user_id", user_id).execute()
+        new_count = len(rem.data or [])
+        user_supabase.table("uploads").update({"total_transactions": new_count}).eq("id", upload_id).eq("user_id", user_id).execute()
+
+    return {"status": "deleted", "transaction_id": transaction_id, "upload_id": upload_id}

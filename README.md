@@ -139,10 +139,10 @@ A **3-Tier Cascade Architecture**:
 3. **Layer 3 (Batched Groq LLM Fallback)**: For true edge cases unresolved by Layers 1 & 2. Completely toggleable via an offline privacy flag.
 
 #### Empirical Verification (981 Real SBI Transactions):
-- **Layer 1 Coverage**: **68.81%** (675 / 981) with **96.00% Accuracy** (648 / 675) at **0.04 ms/txn**.
-- **Layer 2 Coverage**: **98.37%** of remainder resolved (301 / 306) with **91.36% Accuracy** (275 / 301) at **1.61 ms/txn**.
-- **Local Active Pipeline (L1 + L2)**: **99.49% Coverage** (976 / 981) with **94.57% Accuracy** (923 / 976).
-- **Final End-to-End Pipeline**: **94.60% Accuracy** (928 / 981) with **Macro $F_1 = 0.9250$** and **Weighted $F_1 = 0.9471$**.
+- **Layer 1 Coverage**: **69.62%** (683 / 981) with **95.31% Accuracy** (651 / 683) at **0.04 ms/txn** *(includes `Local Merchants` for opaque QR terminals: **187 rows, F1 = 0.9740**)*.
+- **Layer 2 Coverage**: **98.32%** of remainder resolved (293 / 298) with **92.15% Accuracy** (270 / 293).
+- **Local Active Pipeline (L1 + L2)**: **99.49% Coverage** (976 / 981) with **94.36% Accuracy** (921 / 976).
+- **Final End-to-End Pipeline**: **94.39% Accuracy** (926 / 981) with **Weighted $F_1 = 0.9366$** and **Macro $F_1 = 0.8793$** *(18-category taxonomy; only 5 rows remain `Uncategorized`)*.
 - **LLM Dispatches**: Only **5 transactions** (<0.51%) require external LLM fallback.
 
 ---
@@ -420,10 +420,15 @@ ENABLE_LLM_FALLBACK=false   # Set to true to enable Layer 3 online LLM calls
 
 ### 5. Launch the Application
 
-**Start the FastAPI Backend:**
+**Start the FastAPI Backend (using the virtual environment):**
 ```bash
 cd Backend
-uvicorn main:app --reload --port 8000
+
+# Windows (PowerShell):
+.\venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
+
+# macOS / Linux:
+./venv/bin/python -m uvicorn main:app --reload --port 8000
 ```
 
 **Start the React/Vite Frontend:**

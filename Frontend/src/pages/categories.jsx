@@ -263,17 +263,8 @@ export default function Categories() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">Categorical Analysis</h1>
-          <p className="text-stone-400 mt-1 text-sm">TF-IDF + SVM global distribution vectors.</p>
-        </div>
-        
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button className="flex items-center gap-2 px-3 py-2 bg-stone-900 border border-white/10 hover:border-white/20 text-stone-300 text-sm font-medium rounded-lg transition-colors cursor-pointer">
-            <Filter size={14} /> Filter
-          </button>
-          <button className="flex items-center gap-2 px-3 py-2 bg-stone-900 border border-white/10 hover:border-white/20 text-stone-300 text-sm font-medium rounded-lg transition-colors cursor-pointer">
-            <Download size={14} /> Export
-          </button>
+          <h1 className="text-2xl font-bold text-white tracking-tight">Categories</h1>
+          <p className="text-stone-400 mt-1 text-sm">Spending breakdown across 18 categories.</p>
         </div>
       </div>
 

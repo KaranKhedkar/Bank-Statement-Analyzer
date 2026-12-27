@@ -14,7 +14,7 @@ const getToolIcon = (name) => {
     case 'get_forecast_data':
       return <TrendingUp size={13} className="text-indigo-400" />;
     case 'simulate_what_if':
-      return <Sliders size={13} className="text-purple-400" />;
+      return <Sliders size={13} className="text-indigo-400" />;
     default:
       return <Cpu size={13} className="text-indigo-400" />;
   }

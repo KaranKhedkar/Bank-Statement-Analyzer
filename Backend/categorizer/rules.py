@@ -177,8 +177,8 @@ def rule_based_categorize(txn) -> str:
     raw_lower = raw.lower()
     merchant = extract_upi_merchant(raw if raw else desc)
 
-    # 1. Check specific merchant categories FIRST (skip generic transfers/others)
-    skip_cats = {"Transfers", "P2P Transfers", "Others", "Uncategorized"}
+    # 1. Check specific merchant categories FIRST (skip generic transfers/others/local merchants)
+    skip_cats = {"Transfers", "P2P Transfers", "Others", "Local Merchants", "Uncategorized"}
     for category, keywords in CATEGORY_RULES.items():
         if category in skip_cats:
             continue
@@ -191,9 +191,9 @@ def rule_based_categorize(txn) -> str:
         if keyword in raw_lower or keyword in desc_lower:
             return "Others"
 
-    # 3. Check Uncategorized (Opaque merchant terminals: YESB Q-codes, Paytm numeric terminals)
-    if re.search(r'/[Qq]\d{8,}/', raw) or re.search(r'/paytm-\d+/', raw):
-        return "Uncategorized"
+    # 3. Check Local Merchants (Opaque merchant QR terminals: YESB/BKID Q-codes, Paytm/GPay numeric terminals)
+    if re.search(r'/[Qq]\d{8,}[/@]', raw) or re.search(r'/paytm-\d+/', raw) or re.search(r'/gpay-\d+/', raw):
+        return "Local Merchants"
 
     # 4. Check P2P Transfers (10-digit phone number VPAs or explicit P2P keywords)
     if re.search(r'/[6-9]\d{9}[/@]', raw):

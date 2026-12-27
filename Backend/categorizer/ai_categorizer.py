@@ -23,7 +23,8 @@ CATEGORIES = [
     "Food & Dining", "Shopping", "Transport", "Health & Medical",
     "Utilities", "Telecom", "Entertainment", "Finance & Investment",
     "Education", "Rent & Housing", "Groceries", "Travel & Hotel",
-    "Transfers", "Government & Taxes", "Other"
+    "Transfers", "Government & Taxes", "P2P Transfers", "Local Merchants",
+    "Others", "Uncategorized"
 ]
 
 def ai_categorize_batch(
@@ -37,13 +38,15 @@ def ai_categorize_batch(
     If enable_llm_fallback is False (or ENABLE_LLM_FALLBACK env is 'false'),
     external LLM calls are skipped and unresolved transactions retain 'Uncategorized'.
     """
+    # Only process transactions truly unresolved by Layer 1 (Rules) and Layer 2 (Semantic).
+    # Do NOT re-send opaque QR codes explicitly marked Uncategorized with source='rule'.
     needs_ai = [
         t for t in transactions
-        if t.get('needs_ai') or t.get('category') == 'Uncategorized'
+        if t.get('needs_ai') or t.get('categorization_source') is None
     ]
 
     if not needs_ai:
-        logger.info("[CATEGORIZER] All transactions categorized by earlier layers -- skipping AI")
+        print("[LLM] All transactions resolved by L1/L2 -- skipping Layer 3")
         return transactions
 
     # Check toggle
@@ -52,7 +55,7 @@ def ai_categorize_batch(
         enable_llm_fallback = env_val not in ("false", "0", "no", "disabled")
 
     if not enable_llm_fallback:
-        logger.info(f"[CATEGORIZER] LLM fallback disabled (privacy/offline mode). Retaining 'Uncategorized' for {len(needs_ai)} transactions.")
+        print(f"[LLM] Layer 3 disabled (offline mode). Keeping {len(needs_ai)} unresolved as Uncategorized.")
         for t in needs_ai:
             t['category'] = 'Uncategorized'
             t['categorization_source'] = None
@@ -62,7 +65,7 @@ def ai_categorize_batch(
 
     client = get_groq_client()
     if not client:
-        logger.warning("[CATEGORIZER WARNING] GROQ_API_KEY is not configured on server. Retaining 'Uncategorized'.")
+        print("[LLM WARNING] GROQ_API_KEY not configured. Keeping unresolved as Uncategorized.")
         for t in needs_ai:
             t['category'] = 'Uncategorized'
             t['categorization_source'] = None
@@ -70,15 +73,19 @@ def ai_categorize_batch(
             t.pop('needs_ai', None)
         return transactions
 
-    logger.info(f"[CATEGORIZER] Sending {len(needs_ai)} transactions to Groq (120B)...")
+    BATCH_SIZE = 25
+    total_matched = 0
+    print(f"[LLM] Sending {len(needs_ai)} unresolved transaction(s) to Groq (openai/gpt-oss-120b) in batches of {BATCH_SIZE}...")
 
-    txn_list = "\n".join([
-        f"{i+1}. Date: {t.get('date', '')} | Amount: Rs.{t.get('amount', 0)} | "
-        f"Type: {t.get('type', 'debit')} | Description: {t.get('description', '')}"
-        for i, t in enumerate(needs_ai)
-    ])
+    for start in range(0, len(needs_ai), BATCH_SIZE):
+        batch = needs_ai[start:start + BATCH_SIZE]
+        txn_list = "\n".join([
+            f"{i+1}. Date: {t.get('date', '')} | Amount: Rs.{t.get('amount', 0)} | "
+            f"Type: {t.get('type', 'debit')} | Description: {t.get('description', '')}"
+            for i, t in enumerate(batch)
+        ])
 
-    prompt = f"""You are an expert Indian personal finance categorizer.
+        prompt = f"""You are an expert Indian personal finance categorizer.
 
 Categorize each transaction into exactly one category from this list:
 {json.dumps(CATEGORIES)}
@@ -87,11 +94,12 @@ Transactions:
 {txn_list}
 
 Rules:
-- UPI transfers between people = "Transfers"
+- Opaque merchant QR codes (Q-codes, paytm-xxxx, gpay-xxxx) = "Local Merchants"
+- UPI transfers between people = "P2P Transfers"
+- Institutional bank transfers (NEFT/RTGS/IMPS/self) = "Transfers"
 - EMI or loan payments = "Finance & Investment"
 - Unknown merchants = use context clues from description
-- Salary or income credits = "Transfers"
-- When truly unsure = "Other"
+- When truly unsure = "Uncategorized"
 
 Respond ONLY with a JSON array in this exact format with no explanation:
 [
@@ -99,57 +107,54 @@ Respond ONLY with a JSON array in this exact format with no explanation:
   {{"index": 2, "category": "Transport", "confidence": "medium"}}
 ]"""
 
-    try:
-        completion = client.chat.completions.create(
-            model="openai/gpt-oss-120b",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.1,
-            max_completion_tokens=2048,
-            top_p=1,
-            reasoning_effort="low"
-        )
-        response_text = completion.choices[0].message.content.strip()
+        try:
+            completion = client.chat.completions.create(
+                model="openai/gpt-oss-120b",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.1,
+                max_completion_tokens=4096,
+                top_p=1,
+                reasoning_effort="low"
+            )
+            response_text = (completion.choices[0].message.content or "").strip()
 
-        if "```" in response_text:
-            response_text = re.sub(r'```(?:json)?\n?', '', response_text)
-            response_text = response_text.replace('```', '').strip()
+            if not response_text:
+                raise ValueError(f"Empty LLM response (finish_reason={completion.choices[0].finish_reason})")
 
-        results = json.loads(response_text)
+            if "```" in response_text:
+                response_text = re.sub(r'```(?:json)?\n?', '', response_text)
+                response_text = response_text.replace('```', '').strip()
 
-        matched = 0
-        for result in results:
-            idx = result.get('index', 0) - 1
-            cat = result.get('category', 'Other')
-            if cat not in CATEGORIES:
-                cat = 'Other'
+            results = json.loads(response_text)
 
-            conf_str = str(result.get('confidence', 'medium')).lower()
-            conf_val = 0.90 if conf_str == 'high' else (0.75 if conf_str == 'medium' else 0.50)
+            matched = 0
+            for result in results:
+                idx = result.get('index', 0) - 1
+                cat = result.get('category', 'Uncategorized')
+                if cat not in CATEGORIES:
+                    cat = 'Uncategorized'
 
-            if 0 <= idx < len(needs_ai):
-                needs_ai[idx]['category'] = cat
-                needs_ai[idx]['categorization_source'] = 'llm'
-                needs_ai[idx]['confidence'] = conf_val
-                needs_ai[idx]['ai_categorized'] = True
-                needs_ai[idx].pop('needs_ai', None)
-                matched += 1
+                conf_str = str(result.get('confidence', 'medium')).lower()
+                conf_val = 0.90 if conf_str == 'high' else (0.75 if conf_str == 'medium' else 0.50)
 
-        logger.info(f"[CATEGORIZER] Groq LLM successfully categorized {matched} transactions")
+                if 0 <= idx < len(batch):
+                    batch[idx]['category'] = cat
+                    batch[idx]['categorization_source'] = 'llm'
+                    batch[idx]['confidence'] = conf_val
+                    batch[idx]['ai_categorized'] = True
+                    batch[idx].pop('needs_ai', None)
+                    matched += 1
 
-    except json.JSONDecodeError as e:
-        logger.error(f"[CATEGORIZER ERROR] JSON parse error from LLM response: {e}")
-        for t in needs_ai:
-            t['category'] = 'Uncategorized'
-            t['categorization_source'] = None
-            t['confidence'] = None
-            t.pop('needs_ai', None)
+            total_matched += matched
 
-    except Exception as e:
-        logger.error(f"[CATEGORIZER ERROR] Groq API error: {e}")
-        for t in needs_ai:
-            t['category'] = 'Uncategorized'
-            t['categorization_source'] = None
-            t['confidence'] = None
-            t.pop('needs_ai', None)
+        except Exception as e:
+            print(f"[LLM ERROR] Batch {start // BATCH_SIZE + 1} failed: {type(e).__name__}: {e}")
+            for t in batch:
+                if t.get('needs_ai'):
+                    t['category'] = 'Uncategorized'
+                    t['categorization_source'] = None
+                    t['confidence'] = None
+                    t.pop('needs_ai', None)
 
+    print(f"[LLM] Layer 3 categorized {total_matched}/{len(needs_ai)} transaction(s)")
     return transactions

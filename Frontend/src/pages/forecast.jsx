@@ -468,8 +468,7 @@ export default function Forecast() {
     // 2. Only run if we haven't successfully fetched in this session
     // 3. Only run if the forecastData in the store is actually empty
     if (transactions.length > 0 && !hasFetched.current && Object.keys(forecastData).length === 0) {
-      console.log("🚀 Triggering Forecast Fetch...");
-      hasFetched.current = true; // Set this IMMEDIATELY before the call
+      hasFetched.current = true;
       fetchForecast("all");
     }
   }, [transactions.length]); // ONLY watch transactions.length
@@ -479,24 +478,34 @@ export default function Forecast() {
       return { chartData: [], kpis: {}, drivers: [] };
     }
 
-    const now = new Date();
-    const lookbackDays = timeframe === "30d" ? 30 : timeframe === "90d" ? 90 : 365;
-    const cutoffDate = new Date(now.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
+    // Anchor lookback to the latest debit transaction date (not wall-clock today)
+    // so historical uploaded statements still filter cleanly under 30d / 90d.
+    const debitDates = transactions
+      .filter((tx) => tx.type === "debit" && tx.date)
+      .map((tx) => new Date(tx.date).getTime())
+      .filter((t) => !Number.isNaN(t));
+    const anchorMs = debitDates.length > 0 ? Math.max(...debitDates) : Date.now();
+    const lookbackDays = timeframe === "30d" ? 30 : timeframe === "90d" ? 90 : Infinity;
+    const cutoffDate = lookbackDays === Infinity ? null : new Date(anchorMs - lookbackDays * 24 * 60 * 60 * 1000);
+    const horizonMonths = timeframe === "30d" ? 1 : timeframe === "90d" ? 3 : 6;
 
+    const fullHistMap = {};
     const histMap = {};
     transactions.forEach((tx) => {
       if (tx.type !== "debit") return;
       const date = new Date(tx.date);
-      if (timeframe !== "all" && date < cutoffDate) return;
-
+      if (Number.isNaN(date.getTime())) return;
       const mKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-      histMap[mKey] = (histMap[mKey] || 0) + Number(tx.amount);
+      const amt = Number(tx.amount) || 0;
+      fullHistMap[mKey] = (fullHistMap[mKey] || 0) + amt;
+      if (cutoffDate && date < cutoffDate) return;
+      histMap[mKey] = (histMap[mKey] || 0) + amt;
     });
 
     const futMap = {};
     Object.entries(forecastData).forEach(([cat, predictions]) => {
       if (!Array.isArray(predictions)) return;
-      predictions.forEach((p) => {
+      predictions.slice(0, horizonMonths).forEach((p) => {
         const mKey = p.month.substring(0, 7);
         if (!futMap[mKey]) futMap[mKey] = { predicted: 0, lower: 0, upper: 0 };
         futMap[mKey].predicted += p.predicted_amount || 0;
@@ -505,61 +514,89 @@ export default function Forecast() {
       });
     });
 
+    const sortedHistKeys = Object.keys(fullHistMap).sort();
+    const lastHistKey = sortedHistKeys[sortedHistKeys.length - 1];
     const allKeys = Array.from(new Set([...Object.keys(histMap), ...Object.keys(futMap)])).sort();
-    const lastHistKey = Object.keys(histMap).sort().pop();
 
     const combined = allKeys.map((key) => {
       const date = new Date(`${key}-02`);
       const label = date.toLocaleString("default", { month: "short" }) + " " + date.getFullYear().toString().slice(-2);
-      const actual = histMap[key] || null;
-      let predicted = futMap[key]?.predicted || null;
+      const actual = histMap[key] ?? null;
+      let predicted = futMap[key]?.predicted ?? null;
       let range = futMap[key] ? [futMap[key].lower, futMap[key].upper] : null;
 
-      if (key === lastHistKey) {
+      if (key === lastHistKey && actual !== null) {
         predicted = actual;
         range = [actual, actual];
       }
 
       return {
         month: label,
-        actual: actual ? Math.round(actual) : null,
-        predicted: predicted ? Math.round(predicted) : null,
+        actual: actual !== null ? Math.round(actual) : null,
+        predicted: predicted !== null ? Math.round(predicted) : null,
         range: range ? [Math.round(range[0]), Math.round(range[1])] : null,
         rawKey: key,
       };
     });
 
     const sortedFutKeys = Object.keys(futMap).sort();
-    const nextMonthKey = sortedFutKeys[0];
-    const nextMonthProj = futMap[nextMonthKey]?.predicted || 0;
-    const lastMonthActual = histMap[lastHistKey] || 0;
-    const momTrend = lastMonthActual ? ((nextMonthProj - lastMonthActual) / lastMonthActual) * 100 : 0;
+    const totalProjected = sortedFutKeys.reduce((sum, k) => sum + (futMap[k]?.predicted || 0), 0);
+    const compareKeys = sortedHistKeys.slice(-Math.max(1, sortedFutKeys.length));
+    const compareActual = compareKeys.reduce((sum, k) => sum + (fullHistMap[k] || 0), 0);
+    const periodTrend = compareActual ? ((totalProjected - compareActual) / compareActual) * 100 : 0;
+
+    const modelNames = {
+      seasonal_naive: "Seasonal Naive",
+      hurdle_intermittent: "Hurdle",
+      prophet_full: "Prophet",
+      prophet_basic: "Prophet Flat",
+      weighted_avg: "Weighted Avg",
+    };
+    const usedModels = Array.from(
+      new Set(
+        Object.values(forecastData)
+          .map((preds) => preds?.[0]?.model)
+          .filter(Boolean)
+      )
+    );
+    const activeEngine =
+      usedModels.length === 1
+        ? modelNames[usedModels[0]] || usedModels[0]
+        : usedModels.length > 1
+        ? "Adaptive"
+        : "—";
 
     const driverList = Object.entries(forecastData)
       .map(([category, preds]) => {
         if (!preds || preds.length === 0) return null;
-        const p = preds[0];
-        const proj = p.predicted_amount || 0;
-        const avg = p.hist_avg || 1; // avoid div by zero
-        const trendPct = ((proj - avg) / avg) * 100;
+        const slice = preds.slice(0, horizonMonths);
+        const proj = slice.reduce((s, p) => s + (p.predicted_amount || 0), 0);
+        const avgTotal = (preds[0].hist_avg || 1) * slice.length;
+        const trendPct = ((proj - avgTotal) / avgTotal) * 100;
 
         return {
           category,
           trend: `${trendPct > 0 ? "+" : ""}${trendPct.toFixed(1)}%`,
           amount: `₹${Math.round(proj).toLocaleString("en-IN")}`,
           direction: trendPct > 0 ? "up" : "down",
-          impact: proj > 10000 ? "High" : proj > 5000 ? "Medium" : "Low",
+          impact: proj > 10000 * (slice.length / 1) ? "High" : proj > 5000 * slice.length ? "Medium" : "Low",
           rawAmount: proj
         };
       })
       .filter(Boolean)
       .sort((a, b) => b.rawAmount - a.rawAmount);
 
+    const horizonLabel = timeframe === "30d" ? "Next 1 Mo" : timeframe === "90d" ? "Next 3 Mo" : "Next 6 Mo";
+    const trendLabel = timeframe === "30d" ? "Trajectory (MoM)" : timeframe === "90d" ? "Trajectory (vs prev 3m)" : "Trajectory (vs prev 6m)";
+
     return {
       chartData: combined,
       kpis: {
-        projected: nextMonthProj,
-        trend: momTrend,
+        projected: totalProjected,
+        trend: periodTrend,
+        horizonLabel,
+        trendLabel,
+        engine: activeEngine,
         lastHistMonth: combined.find((d) => d.rawKey === lastHistKey)?.month,
       },
       drivers: driverList,
@@ -591,7 +628,7 @@ export default function Forecast() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-white tracking-tight">Predictive Forecast</h1>
-          <p className="text-stone-400 mt-1 text-sm">Prophet time-series analysis</p>
+          <p className="text-stone-400 mt-1 text-sm">Adaptive monthly expenditure forecast</p>
         </div>
 
         <div className="flex items-center bg-stone-900 border border-white/10 rounded-lg p-1">
@@ -609,21 +646,21 @@ export default function Forecast() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-stone-900/50 p-6 rounded-2xl border border-white/5">
-          <h3 className="text-stone-400 text-sm font-medium mb-1">Projected Spend</h3>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+        <div className="bg-stone-900/50 p-6 rounded-2xl border border-white/5 flex flex-col justify-between">
+          <h3 className="text-stone-400 text-sm font-medium mb-1">Projected Spend ({kpis.horizonLabel})</h3>
           <p className="text-3xl font-semibold text-white">{fmt(kpis.projected)}</p>
         </div>
-        <div className="bg-stone-900/50 p-6 rounded-2xl border border-white/5">
-          <h3 className="text-stone-400 text-sm font-medium mb-1">Trajectory (MoM)</h3>
-          <p className={`text-xl font-bold ${kpis.trend > 0 ? 'text-rose-400' : 'text-teal-400'}`}>
+        <div className="bg-stone-900/50 p-6 rounded-2xl border border-white/5 flex flex-col justify-between">
+          <h3 className="text-stone-400 text-sm font-medium mb-1">{kpis.trendLabel}</h3>
+          <p className={`text-2xl font-bold ${kpis.trend > 0 ? 'text-rose-400' : 'text-teal-400'}`}>
             {kpis.trend > 0 ? <ArrowUpRight className="inline mr-1" /> : <ArrowDownRight className="inline mr-1" />}
             {Math.abs(kpis.trend).toFixed(1)}%
           </p>
         </div>
-        <div className="bg-stone-900/50 p-6 rounded-2xl border border-white/5">
+        <div className="bg-stone-900/50 p-6 rounded-2xl border border-white/5 flex flex-col justify-between">
           <h3 className="text-stone-400 text-sm font-medium mb-1">Engine</h3>
-          <p className="text-xl font-bold text-white">Prophet L4</p>
+          <p className="text-2xl font-bold text-white">{kpis.engine || "—"}</p>
         </div>
       </div>
 

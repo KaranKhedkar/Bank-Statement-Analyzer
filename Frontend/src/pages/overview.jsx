@@ -363,9 +363,9 @@ export default function Overview() {
     },
     {
       id: 4,
-      title: "AI Categorization",
+      title: "Categorized",
       value: `${kpis.catAccuracy.toFixed(1)}%`,
-      valueSuffix: "acc",
+      valueSuffix: "cov",
       icon: Activity,
       iconColor: "text-stone-300",
       iconBg: "bg-stone-800 border-white/5",
@@ -410,7 +410,7 @@ export default function Overview() {
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="text-lg font-semibold text-white">Spend Timeline</h2>
-              <p className="text-sm text-stone-400">Historical sequence & Prophet outlook</p>
+              <p className="text-sm text-stone-400">Actual spending & forecast</p>
             </div>
           </div>
           
@@ -433,7 +433,7 @@ export default function Overview() {
         <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-3xl border border-white/5 shadow-sm flex flex-col">
           <div className="mb-6">
             <h2 className="text-lg font-semibold text-white">Expense Breakdown</h2>
-            <p className="text-sm text-stone-400">Categorical density</p>
+            <p className="text-sm text-stone-400">Spending by category</p>
           </div>
           
           <div className="flex-1 min-h-[300px] w-full relative flex items-center justify-center min-w-0">

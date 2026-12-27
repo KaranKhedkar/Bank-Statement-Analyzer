@@ -127,45 +127,40 @@ export default function CopilotPage() {
       {/* Top Header & Tab Navigation */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-stone-900/60 backdrop-blur-xl p-5 rounded-3xl border border-white/5 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-500 flex items-center justify-center text-white shadow-[0_0_20px_rgba(99,102,241,0.4)] border border-indigo-400/30">
-            <Sparkles size={20} />
+          <div className="w-10 h-10 rounded-xl bg-stone-800/80 border border-white/10 flex items-center justify-center text-indigo-400">
+            <Bot size={19} />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-extrabold text-white tracking-tight">AI Financial Copilot</h1>
-              <span className="text-[10px] font-bold bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                Agentic RAG
-              </span>
-            </div>
+            <h1 className="text-xl font-bold text-white tracking-tight">AI Copilot</h1>
             <p className="text-xs text-stone-400 mt-0.5">
-              Ask natural language queries, simulate scenarios, and explore conversational charts.
+              Ask questions about your spending, compare periods, and test savings scenarios.
             </p>
           </div>
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center bg-stone-950/60 p-1 rounded-2xl border border-white/5">
+        <div className="flex items-center bg-stone-950/60 p-1 rounded-xl border border-white/5">
           <button
             onClick={() => setActiveTab('chat')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'chat'
-                ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30'
+                ? 'bg-stone-800 text-white border border-white/10'
                 : 'text-stone-400 hover:text-stone-200'
             }`}
           >
-            <Bot size={15} />
-            Conversational Copilot
+            <Bot size={14} />
+            Chat
           </button>
           <button
             onClick={() => setActiveTab('what-if')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'what-if'
-                ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30'
+                ? 'bg-stone-800 text-white border border-white/10'
                 : 'text-stone-400 hover:text-stone-200'
             }`}
           >
-            <Sliders size={15} />
-            What-If Scenario Lab
+            <Sliders size={14} />
+            What-If Lab
           </button>
         </div>
       </div>
@@ -179,8 +174,7 @@ export default function CopilotPage() {
           {/* Chat Header Bar */}
           <div className="px-6 py-3.5 border-b border-white/5 bg-stone-950/40 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span className="text-xs font-semibold text-stone-300">GPT-0SS 120B • Live Financial Knowledge</span>
+              <span className="text-xs font-semibold text-stone-300">FinSight Copilot</span>
             </div>
 
             <button
@@ -282,7 +276,7 @@ export default function CopilotPage() {
 
             {/* Loading Bubble */}
             {isCopilotLoading && (
-              <div className="flex gap-3.5 max-w-3xl mr-auto animate-pulse">
+              <div className="flex gap-3.5 max-w-3xl mr-auto">
                 <div className="w-8 h-8 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
                   <Bot size={16} />
                 </div>

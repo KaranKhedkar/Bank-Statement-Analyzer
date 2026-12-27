@@ -56,12 +56,12 @@ export default function WhatIfSimulator() {
       {/* Header */}
       <div className="px-6 py-4 border-b border-white/5 bg-stone-950/40 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400 shadow-[0_0_15px_rgba(168,85,247,0.2)]">
-            <Sparkles size={16} />
+          <div className="w-8 h-8 rounded-lg bg-stone-800 border border-white/10 flex items-center justify-center text-indigo-400">
+            <Sliders size={15} />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-white tracking-tight">AI Financial Lab</h2>
-            <p className="text-[11px] text-stone-400">Ask hypothetical scenario questions in natural language</p>
+            <h2 className="text-sm font-semibold text-white tracking-tight">What-If Simulator</h2>
+            <p className="text-[11px] text-stone-400">Model spending cuts and projected savings</p>
           </div>
         </div>
         {simResult && (
@@ -79,18 +79,17 @@ export default function WhatIfSimulator() {
         {!simResult ? (
           <div className="h-full flex flex-col items-center justify-center max-w-2xl mx-auto space-y-8 animate-in fade-in zoom-in-95 duration-500">
             <div className="text-center space-y-3">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-500/20 to-indigo-500/20 border border-white/10 flex items-center justify-center mx-auto mb-6 shadow-2xl">
-                <Sliders className="text-purple-300 w-8 h-8" />
+              <div className="w-12 h-12 rounded-xl bg-stone-800/80 border border-white/10 flex items-center justify-center mx-auto mb-4">
+                <Sliders className="text-indigo-400 w-5 h-5" />
               </div>
-              <h3 className="text-2xl font-bold text-white tracking-tight">What-If Scenarios</h3>
+              <h3 className="text-xl font-bold text-white tracking-tight">What-If Scenarios</h3>
               <p className="text-sm text-stone-400 max-w-md mx-auto leading-relaxed">
-                Describe a financial change you'd like to make. The AI will parse your goals, apply them to your actual ledger, and project your future wealth.
+                Describe a spending change and see how it impacts your monthly cashflow and savings over time.
               </p>
             </div>
 
-            <form onSubmit={handleSimulate} className="w-full relative group">
-              <div className="absolute inset-0 bg-gradient-to-r from-purple-500/20 to-indigo-500/20 rounded-2xl blur-xl opacity-50 group-hover:opacity-75 transition-opacity duration-500"></div>
-              <div className="relative bg-stone-950/80 backdrop-blur-md border border-white/10 hover:border-purple-500/30 rounded-2xl p-2 flex items-center gap-2 transition-all shadow-xl">
+            <form onSubmit={handleSimulate} className="w-full relative">
+              <div className="bg-stone-950/80 border border-white/10 focus-within:border-indigo-500/50 rounded-xl p-1.5 flex items-center gap-2 transition-colors">
                 <input
                   type="text"
                   value={query}
@@ -103,7 +102,7 @@ export default function WhatIfSimulator() {
                 <button
                   type="submit"
                   disabled={!query.trim() || isSimulating}
-                  className="bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white p-2.5 rounded-xl transition-all cursor-pointer shadow-lg shadow-purple-600/20 flex items-center justify-center"
+                  className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-stone-800 disabled:text-stone-500 text-white p-2.5 rounded-lg transition-colors cursor-pointer flex items-center justify-center"
                 >
                   {isSimulating ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                 </button>
@@ -111,15 +110,15 @@ export default function WhatIfSimulator() {
               {error && <p className="text-xs text-rose-400 mt-3 text-center">{error}</p>}
             </form>
 
-            <div className="w-full pt-4">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-3 text-center">Try these examples</p>
+            <div className="w-full pt-2">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-stone-500 mb-3 text-center">Examples</p>
               <div className="flex flex-wrap gap-2 justify-center">
                 {PRESET_QUERIES.map((q, idx) => (
                   <button
                     key={idx}
                     onClick={() => setQuery(q)}
                     disabled={isSimulating}
-                    className="px-3 py-1.5 bg-stone-900/50 hover:bg-purple-500/10 border border-white/5 hover:border-purple-500/30 rounded-full text-[11px] text-stone-300 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+                    className="px-3 py-1.5 bg-stone-900 hover:bg-stone-800 border border-white/10 rounded-lg text-[11px] text-stone-300 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {q}
                   </button>
@@ -129,13 +128,13 @@ export default function WhatIfSimulator() {
           </div>
         ) : (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-4">
-            {/* AI Interpretation Banner */}
-            <div className="bg-purple-500/10 border border-purple-500/20 rounded-2xl p-4 flex items-start gap-3">
-              <div className="p-1.5 bg-purple-500/20 rounded-lg text-purple-300 shrink-0 mt-0.5">
+            {/* Interpretation Banner */}
+            <div className="bg-stone-950/60 border border-white/10 rounded-xl p-4 flex items-start gap-3">
+              <div className="p-1.5 bg-indigo-500/10 border border-indigo-500/20 rounded-lg text-indigo-400 shrink-0 mt-0.5">
                 <Zap size={14} />
               </div>
               <div>
-                <p className="text-xs font-bold text-white mb-1">Scenario Applied</p>
+                <p className="text-xs font-semibold text-white mb-1">Scenario Applied</p>
                 <p className="text-[11px] text-stone-300 leading-relaxed">
                   {simResult.summary}
                 </p>
@@ -172,11 +171,11 @@ export default function WhatIfSimulator() {
 
               <div className="bg-stone-950/40 p-5 rounded-2xl border border-white/5 shadow-sm relative overflow-hidden group">
                 <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                  <DollarSign size={48} className="text-purple-400" />
+                  <DollarSign size={48} className="text-indigo-400" />
                 </div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1 relative z-10">Projected Portfolio</p>
                 <div className="flex items-end gap-2 relative z-10">
-                  <h3 className="text-2xl font-bold text-purple-400">{fmtINR(chartData[chartData.length - 1]?.investedValue)}</h3>
+                  <h3 className="text-2xl font-bold text-indigo-400">{fmtINR(chartData[chartData.length - 1]?.investedValue)}</h3>
                 </div>
                 <p className="text-[11px] text-stone-500 mt-2 relative z-10">
                   After {simResult.timeline?.length} months at {simResult.expected_annual_return_pct}% ROI.
@@ -223,8 +222,8 @@ export default function WhatIfSimulator() {
                   <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                     <defs>
                       <linearGradient id="colorInvested" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#A855F7" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="#A855F7" stopOpacity={0} />
+                        <stop offset="5%" stopColor="#6366F1" stopOpacity={0.25} />
+                        <stop offset="95%" stopColor="#6366F1" stopOpacity={0} />
                       </linearGradient>
                       <linearGradient id="colorSaved" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#34D399" stopOpacity={0.2} />
@@ -252,7 +251,7 @@ export default function WhatIfSimulator() {
                     />
                     <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', paddingTop: '20px' }} />
                     <Area type="monotone" name="Pure Cash Saved" dataKey="cumulativeSaved" stroke="#34D399" fillOpacity={1} fill="url(#colorSaved)" strokeWidth={2} />
-                    <Line type="monotone" name="Invested Portfolio Value" dataKey="investedValue" stroke="#A855F7" strokeWidth={3} dot={{ fill: '#A855F7', r: 4, strokeWidth: 0 }} activeDot={{ r: 6 }} />
+                    <Line type="monotone" name="Invested Portfolio Value" dataKey="investedValue" stroke="#6366F1" strokeWidth={2.5} dot={{ fill: '#6366F1', r: 3.5, strokeWidth: 0 }} activeDot={{ r: 5 }} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>

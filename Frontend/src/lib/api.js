@@ -50,6 +50,44 @@ export const getTransactions = async (uploadId) => {
   return response.json()
 }
 
+export const getUploads = async () => {
+  const authHeader = await getAuthHeader()
+  const response = await fetch(`${BASE_URL}/uploads`, {
+    headers: authHeader,
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new Error(error.detail || 'Failed to fetch uploads')
+  }
+  return response.json()
+}
+
+export const deleteUpload = async (uploadId) => {
+  const authHeader = await getAuthHeader()
+  const response = await fetch(`${BASE_URL}/uploads/${uploadId}`, {
+    method: 'DELETE',
+    headers: authHeader,
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new Error(error.detail || 'Failed to delete upload')
+  }
+  return response.json()
+}
+
+export const deleteTransaction = async (transactionId) => {
+  const authHeader = await getAuthHeader()
+  const response = await fetch(`${BASE_URL}/transactions/${transactionId}`, {
+    method: 'DELETE',
+    headers: authHeader,
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new Error(error.detail || 'Failed to delete transaction')
+  }
+  return response.json()
+}
+
 export const detectAnomalies = async () => {
   const authHeader = await getAuthHeader()
   const response = await fetch(`${BASE_URL}/anomalies/detect`, {

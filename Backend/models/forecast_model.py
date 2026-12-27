@@ -7,12 +7,13 @@ from prophet import Prophet
 from dateutil.relativedelta import relativedelta
 from datetime import datetime
 
-# ── Updated to match your exact DB Categories ──────────────────────────────
+# ── Canonical 18-category taxonomy (any extra DB category is also included dynamically) ──
 CATEGORIES = [
     "Food & Dining", "Shopping", "Transport", "Health & Medical",
     "Utilities", "Telecom", "Entertainment", "Finance & Investment",
     "Education", "Rent & Housing", "Groceries", "Travel & Hotel",
-    "Transfers", "Government & Taxes", "Other"
+    "Transfers", "Government & Taxes", "P2P Transfers", "Local Merchants",
+    "Others", "Uncategorized"
 ]
 
 MIN_MONTHS_PROPHET = 3   # below this → weighted average
@@ -31,8 +32,12 @@ def build_category_series(transactions: list[dict]) -> dict[str, pd.DataFrame]:
     df["month"] = df["date"].dt.to_period("M").dt.to_timestamp()
     all_months = pd.date_range(df["month"].min(), df["month"].max(), freq="MS")
 
+    # Ensure every category present in user data is forecasted (never silently drop spend)
+    df["category"] = df["category"].fillna("Uncategorized").replace("", "Uncategorized").astype(str)
+    cats_to_run = list(dict.fromkeys(CATEGORIES + df["category"].unique().tolist()))
+
     series = {}
-    for category in CATEGORIES:
+    for category in cats_to_run:
         cat_df = df[df["category"] == category]
         if cat_df.empty:
             continue

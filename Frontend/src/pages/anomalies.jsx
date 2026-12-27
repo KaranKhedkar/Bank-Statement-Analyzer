@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { Check, X, AlertTriangle, ArrowUpRight, Loader2, ShieldAlert, RefreshCw, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { Check, X, AlertTriangle, ArrowUpRight, Loader2, ShieldAlert, RefreshCw, ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import ExplainAnomalyModal from '../components/widgets/ExplainAnomalyModal';
 
@@ -77,18 +77,18 @@ export default function Anomalies() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-stone-900/60 backdrop-blur-xl p-5 rounded-3xl border border-white/5 shadow-sm">
         <div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">Outlier & Anomaly Audit</h1>
-          <p className="text-stone-400 mt-1 text-xs">
-            Isolation Forest unsupervised anomaly detection with AI explanation triggers.
+          <h1 className="text-2xl font-bold text-white tracking-tight">Anomaly Detection</h1>
+          <p className="text-stone-400 mt-1 text-sm">
+            Flagged unusual transactions for review.
           </p>
         </div>
         <button
           onClick={handleDetect}
           disabled={isProcessing}
-          className="flex items-center gap-2 px-4 py-2.5 bg-indigo-700 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition-all cursor-pointer disabled:opacity-50 shadow-md shadow-indigo-600/30"
+          className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl transition-all cursor-pointer disabled:opacity-50"
         >
           {isProcessing ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-          {isProcessing ? "Auditing..." : "Run ML Detection"}
+          {isProcessing ? "Running..." : "Run Detection"}
         </button>
       </div>
 
@@ -110,10 +110,10 @@ export default function Anomalies() {
           <p className="text-3xl font-extrabold text-rose-400 mt-1">{pendingItems.length}</p>
           <p className="text-[11px] text-stone-400 mt-1">require user confirmation</p>
         </div>
-        <div className="bg-stone-900/50 p-6 rounded-3xl border border-white/5 shadow-sm">
-          <h3 className="text-stone-400 text-xs font-semibold uppercase tracking-wider">Model Precision</h3>
-          <p className="text-lg font-extrabold text-white mt-1">Isolation Forest (5%)</p>
-          <p className="text-[11px] text-stone-400 mt-1">Categorical & amount variance scoring</p>
+        <div className="bg-stone-900/50 p-6 rounded-2xl border border-white/5">
+          <h3 className="text-stone-400 text-xs font-medium uppercase tracking-wider">Model</h3>
+          <p className="text-lg font-semibold text-white mt-1">Isolation Forest</p>
+          <p className="text-[11px] text-stone-500 mt-1">Amount & category robust z-score</p>
         </div>
       </div>
 
@@ -151,7 +151,7 @@ export default function Anomalies() {
                     <th className="px-6 py-4 text-right">Amount</th>
                     <th className="px-6 py-4 text-center">Score</th>
                     <th className="px-6 py-4">Anomaly Reason</th>
-                    <th className="px-6 py-4 text-center">AI Diagnosis</th>
+                    <th className="px-6 py-4 text-center">Details</th>
                     <th className="px-6 py-4 text-center">Resolution</th>
                   </tr>
                 </thead>
@@ -177,16 +177,16 @@ export default function Anomalies() {
                             {anomaly.anomaly_score?.toFixed(2)}
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-stone-400 italic text-[11px] max-w-xs truncate">
+                        <td className="px-6 py-4 text-stone-400 text-[11px] max-w-xs truncate">
                           {anomaly.reason}
                         </td>
                         <td className="px-6 py-4 text-center">
                           <button
                             onClick={() => openAiExplanation(anomaly)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 text-purple-300 text-[11px] font-semibold rounded-lg transition-all cursor-pointer shadow-sm group"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-stone-800/80 hover:bg-stone-700 border border-white/10 text-stone-200 text-[11px] font-medium rounded-lg transition-colors cursor-pointer"
                           >
-                            <Sparkles size={12} className="text-purple-400 group-hover:scale-110 transition-transform" />
-                            <span>Explain with AI</span>
+                            <Info size={12} className="text-stone-400" />
+                            <span>Explain</span>
                           </button>
                         </td>
                         <td className="px-6 py-4 text-center">

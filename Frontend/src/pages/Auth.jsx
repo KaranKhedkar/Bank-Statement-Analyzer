@@ -46,16 +46,7 @@ export default function Auth() {
 
       <div className="relative z-10 w-full max-w-md bg-stone-900/80 backdrop-blur-xl border border-white/8 rounded-2xl p-8 shadow-2xl">
         
-        {/* Badge */}
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-mono tracking-wide mb-6">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-500" />
-          </span>
-          Secure Auth System
-        </div>
-
-        <h1 className="text-2xl font-extrabold text-white tracking-tight mb-1">
+        <h1 className="text-2xl font-bold text-white tracking-tight mb-1">
           {mode === "login" ? "Welcome back" : "Create account"}
         </h1>
         <p className="text-sm text-stone-500 mb-6">
@@ -136,7 +127,7 @@ export default function Auth() {
         <button
           onClick={handleSubmit}
           disabled={loading}
-          className="w-full mt-5 py-3 rounded-xl bg-indigo-700 hover:bg-indigo-500 border border-indigo-500 text-white text-sm font-bold transition-colors shadow-[0_0_20px_rgba(79,70,229,0.3)] disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full mt-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 border border-indigo-500/40 text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
           {loading ? "Processing..." : mode === "login" ? "Sign In" : "Create Account"}
         </button>

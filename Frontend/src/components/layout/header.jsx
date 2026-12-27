@@ -10,10 +10,10 @@ export default function Header() {
     '/dashboard/upload': 'Upload Data',
     '/dashboard/transactions': 'Transactions Ledger',
     '/dashboard/categories': 'Category Analytics',
-    '/dashboard/forecast': 'AI Forecast',
-    '/dashboard/anomalies': 'Anomaly Detection',
-    '/dashboard/copilot': 'Conversational Copilot',
-    '/dashboard/model-info': 'Model Metrics'
+    '/dashboard/forecast': 'Forecast',
+    '/dashboard/anomalies': 'Anomalies',
+    '/dashboard/copilot': 'AI Copilot',
+    '/dashboard/model-info': 'Model Info'
   };
 
   const currentTitle = pageTitles[location.pathname] || 'Dashboard';
@@ -40,14 +40,6 @@ export default function Header() {
           <kbd className="hidden sm:inline-block px-2 py-1 text-[10px] font-bold text-stone-400 bg-stone-950 rounded-md border border-white/5 shadow-sm group-focus-within:opacity-0 transition-opacity duration-200">
             ⌘
           </kbd>
-        </div>
-      </div>
-
-      {/* Right: Live Telemetry Indicator */}
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium shadow-[0_0_15px_rgba(16,185,129,0.12)]">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span className="hidden sm:inline">AI Telemetry Active</span>
         </div>
       </div>
 

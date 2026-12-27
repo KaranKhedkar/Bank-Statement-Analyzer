@@ -2,8 +2,8 @@
   "evaluation_info": {
     "dataset_file": "dataset/labeled_transactions_from_sbi.csv",
     "total_transactions": 981,
-    "taxonomy_size": 17,
-    "active_classes_in_statement": 12,
+    "taxonomy_size": 18,
+    "active_classes_in_statement": 13,
     "cosine_threshold": 0.45,
     "margin_threshold": 0.02,
     "evaluation_type": "In-Sample / Development Statement Supervised Audit"
@@ -11,18 +11,18 @@
   "layer_wise_breakdown": {
     "layer1_rules": {
       "description": "Deterministic regex and brand rules",
-      "matched_count": 675,
-      "coverage_pct": 68.81,
-      "correct_count": 648,
-      "accuracy": 0.96
+      "matched_count": 683,
+      "coverage_pct": 69.62,
+      "correct_count": 651,
+      "accuracy": 0.9531
     },
     "layer2_semantic": {
       "description": "FastEmbed all-MiniLM-L6-v2 prototype matching (tau=0.45)",
-      "resolved_count": 301,
-      "coverage_of_remainder_pct": 98.37,
-      "coverage_of_total_pct": 30.68,
-      "correct_count": 275,
-      "accuracy": 0.9136
+      "resolved_count": 293,
+      "coverage_of_remainder_pct": 98.32,
+      "coverage_of_total_pct": 29.87,
+      "correct_count": 270,
+      "accuracy": 0.9215
     },
     "layer3_fallback": {
       "description": "Unresolved by L1/L2; retained offline as Uncategorized (LLM disabled)",
@@ -37,17 +37,17 @@
       "description": "Predictions actively assigned by Layer 1 (Rules) or Layer 2 (Embeddings)",
       "total_resolved": 976,
       "coverage_pct": 99.49,
-      "correct_count": 923,
-      "accuracy": 0.9457
+      "correct_count": 921,
+      "accuracy": 0.9436
     },
     "final_end_to_end_pipeline": {
       "description": "Complete pipeline output across all 981 transactions including offline fallbacks",
       "total_transactions": 981,
-      "total_correct": 928,
-      "overall_accuracy": 0.946,
-      "macro_f1": 0.925,
-      "weighted_f1": 0.9471,
-      "confusion_matrix_diagonal_sum": 928
+      "total_correct": 926,
+      "overall_accuracy": 0.9439,
+      "macro_f1": 0.8793,
+      "weighted_f1": 0.9366,
+      "confusion_matrix_diagonal_sum": 926
     }
   },
   "audit_and_limitations": {
@@ -96,6 +96,12 @@
       "f1_score": 1.0,
       "support": 30
     },
+    "Local Merchants": {
+      "precision": 0.9492,
+      "recall": 1.0,
+      "f1_score": 0.974,
+      "support": 187
+    },
     "Others": {
       "precision": 1.0,
       "recall": 0.8247,
@@ -103,9 +109,9 @@
       "support": 97
     },
     "P2P Transfers": {
-      "precision": 0.937,
-      "recall": 0.9954,
-      "f1_score": 0.9653,
+      "precision": 0.9425,
+      "recall": 0.9838,
+      "f1_score": 0.9627,
       "support": 433
     },
     "Shopping": {
@@ -133,10 +139,10 @@
       "support": 3
     },
     "Uncategorized": {
-      "precision": 0.9742,
-      "recall": 0.867,
-      "f1_score": 0.9175,
-      "support": 218
+      "precision": 1.0,
+      "recall": 0.1613,
+      "f1_score": 0.2778,
+      "support": 31
     }
   },
   "confusion_matrix": {
@@ -146,6 +152,7 @@
       "Finance & Investment",
       "Food & Dining",
       "Groceries",
+      "Local Merchants",
       "Others",
       "P2P Transfers",
       "Shopping",
@@ -157,6 +164,7 @@
     "matrix": [
       [
         7,
+        0,
         0,
         0,
         0,
@@ -181,12 +189,14 @@
         0,
         0,
         0,
+        0,
         0
       ],
       [
         0,
         0,
         10,
+        0,
         0,
         0,
         0,
@@ -203,13 +213,14 @@
         0,
         130,
         0,
+        3,
         0,
         2,
         0,
         0,
         0,
         0,
-        3
+        0
       ],
       [
         0,
@@ -217,6 +228,22 @@
         0,
         0,
         30,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        187,
         0,
         0,
         0,
@@ -231,13 +258,14 @@
         11,
         0,
         0,
+        1,
         80,
         0,
         5,
         0,
         0,
         0,
-        1
+        0
       ],
       [
         0,
@@ -245,15 +273,17 @@
         0,
         0,
         0,
+        6,
         0,
-        431,
+        426,
         0,
         0,
         0,
         0,
-        1
+        0
       ],
       [
+        0,
         0,
         0,
         0,
@@ -276,12 +306,14 @@
         0,
         0,
         0,
+        0,
         9,
         0,
         0,
         0
       ],
       [
+        0,
         0,
         0,
         0,
@@ -306,6 +338,7 @@
         0,
         0,
         0,
+        0,
         3,
         0
       ],
@@ -316,12 +349,13 @@
         1,
         0,
         0,
-        27,
+        0,
+        24,
         1,
         0,
         0,
         0,
-        189
+        5
       ]
     ]
   }

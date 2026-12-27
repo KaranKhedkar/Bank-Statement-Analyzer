@@ -49,8 +49,7 @@ export default function DynamicChartRenderer({ chart }) {
     <div className="my-3 p-4 bg-stone-900/80 border border-white/10 rounded-2xl shadow-lg backdrop-blur-md">
       {title && (
         <div className="mb-3 flex items-center justify-between">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-200 flex items-center gap-2">
             {title}
           </h4>
           <span className="text-[10px] text-stone-400 font-mono uppercase bg-white/5 px-2 py-0.5 rounded-md border border-white/5">
