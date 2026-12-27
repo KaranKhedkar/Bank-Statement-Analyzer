@@ -4,57 +4,70 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
 
-const DEFAULT_COLORS = [
+// Cohesive dark-fintech palette matching Overview, Categories & Forecast
+const CHART_COLORS = [
   '#6366f1', // Indigo
-  '#8b5cf6', // Violet
-  '#ec4899', // Pink
+  '#38bdf8', // Sky
   '#10b981', // Emerald
   '#f59e0b', // Amber
-  '#06b6d4', // Cyan
   '#f43f5e', // Rose
-  '#64748b'  // Slate
+  '#06b6d4', // Cyan
+  '#64748b', // Slate
 ];
 
 const fmtINR = (val) => {
-  if (val === null || val === undefined || isNaN(val)) return '₹0';
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return '₹0';
   return `₹${Number(val).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 };
 
+const fmtCompactINR = (val) => {
+  const n = Number(val || 0);
+  const abs = Math.abs(n);
+  if (abs >= 100000) return `₹${(n / 100000).toFixed(abs >= 1000000 ? 0 : 1)}L`;
+  if (abs >= 1000) return `₹${(n / 1000).toFixed(abs >= 10000 ? 0 : 1)}k`;
+  return `₹${n.toFixed(0)}`;
+};
+
 const CustomTooltip = ({ active, payload, label }) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-stone-900/95 backdrop-blur-md border border-white/15 p-3 rounded-xl shadow-2xl z-50 text-xs">
-        {label && <p className="text-stone-300 font-semibold mb-1.5">{label}</p>}
-        {payload.map((entry, index) => (
-          <div key={index} className="flex items-center gap-2 my-0.5">
-            <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: entry.color || entry.fill }} />
-            <span className="text-stone-400 capitalize">{entry.name}:</span>
-            <span className="text-stone-100 font-mono font-semibold">{fmtINR(entry.value)}</span>
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="bg-stone-950/95 backdrop-blur-md border border-white/10 px-3.5 py-2.5 rounded-xl shadow-2xl min-w-[160px]">
+      {label && <p className="text-[11px] font-medium text-stone-400 mb-2">{label}</p>}
+      <div className="space-y-1.5 text-xs">
+        {payload.map((entry, idx) => (
+          <div key={idx} className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-2 text-stone-300 capitalize">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: entry.color || entry.fill }}
+              />
+              {entry.name}
+            </span>
+            <span className="text-white font-mono font-semibold tabular-nums">{fmtINR(entry.value)}</span>
           </div>
         ))}
       </div>
-    );
-  }
-  return null;
+    </div>
+  );
 };
 
 export default function DynamicChartRenderer({ chart }) {
-  if (!chart || !chart.data || chart.data.length === 0) {
-    return null;
-  }
+  if (!chart || !chart.data || chart.data.length === 0) return null;
 
-  const { type = 'bar', title, data, xKey = 'name', yKeys = [{ key: 'value', name: 'Amount (₹)', color: '#6366f1' }] } = chart;
+  const {
+    type = 'bar',
+    title,
+    data,
+    xKey = 'name',
+    yKeys = [{ key: 'value', name: 'Amount', color: '#6366f1' }],
+  } = chart;
 
   return (
-    <div className="my-3 p-4 bg-stone-900/80 border border-white/10 rounded-2xl shadow-lg backdrop-blur-md">
+    <div className="my-3 p-4 bg-stone-950/70 border border-white/5 rounded-2xl">
       {title && (
-        <div className="mb-3 flex items-center justify-between">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-200 flex items-center gap-2">
-            {title}
-          </h4>
-          <span className="text-[10px] text-stone-400 font-mono uppercase bg-white/5 px-2 py-0.5 rounded-md border border-white/5">
-            {type} chart
-          </span>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h4 className="text-xs font-semibold text-stone-200 tracking-tight">{title}</h4>
+          <span className="text-[10px] text-stone-500 font-mono uppercase">{type}</span>
         </div>
       )}
 
@@ -67,40 +80,39 @@ export default function DynamicChartRenderer({ chart }) {
                 data={data}
                 cx="50%"
                 cy="50%"
-                innerRadius={45}
-                outerRadius={75}
-                paddingAngle={3}
+                innerRadius={48}
+                outerRadius={76}
+                paddingAngle={2}
                 dataKey={yKeys[0]?.key || 'value'}
                 nameKey={xKey}
                 stroke="none"
               >
-                {data.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={DEFAULT_COLORS[index % DEFAULT_COLORS.length]} />
+                {data.map((_, index) => (
+                  <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
                 ))}
               </Pie>
-              <Legend
-                iconType="circle"
-                wrapperStyle={{ fontSize: '11px', color: '#a8a29e', paddingTop: '6px' }}
-              />
+              <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', color: '#a8a29e', paddingTop: '6px' }} />
             </PieChart>
           ) : type === 'line' ? (
-            <LineChart data={data} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ffffff0a" vertical={false} />
+            <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
               <XAxis
                 dataKey={xKey}
-                stroke="#78716c"
+                stroke="#57534e"
                 tick={{ fill: '#78716c', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
+                minTickGap={24}
               />
               <YAxis
-                stroke="#78716c"
+                stroke="#57534e"
                 tick={{ fill: '#78716c', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`}
+                tickFormatter={fmtCompactINR}
+                width={52}
               />
-              <Tooltip content={<CustomTooltip />} cursor={{ stroke: '#ffffff15', strokeWidth: 1 }} />
+              <Tooltip content={<CustomTooltip />} cursor={{ stroke: 'rgba(255,255,255,0.12)', strokeDasharray: '3 3' }} />
               <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', color: '#a8a29e' }} />
               {yKeys.map((yk, idx) => (
                 <Line
@@ -108,73 +120,80 @@ export default function DynamicChartRenderer({ chart }) {
                   type="monotone"
                   dataKey={yk.key}
                   name={yk.name || yk.key}
-                  stroke={yk.color || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]}
-                  strokeWidth={2.5}
-                  dot={{ r: 3, fill: yk.color || DEFAULT_COLORS[idx % DEFAULT_COLORS.length] }}
-                  activeDot={{ r: 5 }}
+                  stroke={yk.color || CHART_COLORS[idx % CHART_COLORS.length]}
+                  strokeWidth={2.2}
+                  dot={false}
+                  activeDot={{ r: 4, stroke: '#0c0a09', strokeWidth: 2 }}
                 />
               ))}
             </LineChart>
           ) : type === 'area' ? (
-            <AreaChart data={data} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+            <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="copilotAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.4} />
-                  <stop offset="95%" stopColor="#6366f1" stopOpacity={0.0} />
+                  <stop offset="0%" stopColor="#6366f1" stopOpacity={0.28} />
+                  <stop offset="100%" stopColor="#6366f1" stopOpacity={0.0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ffffff0a" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
               <XAxis
                 dataKey={xKey}
-                stroke="#78716c"
+                stroke="#57534e"
                 tick={{ fill: '#78716c', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
+                minTickGap={24}
               />
               <YAxis
-                stroke="#78716c"
+                stroke="#57534e"
                 tick={{ fill: '#78716c', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`}
+                tickFormatter={fmtCompactINR}
+                width={52}
               />
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={<CustomTooltip />} cursor={{ stroke: 'rgba(255,255,255,0.12)', strokeDasharray: '3 3' }} />
               <Area
                 type="monotone"
                 dataKey={yKeys[0]?.key || 'value'}
                 name={yKeys[0]?.name || 'Amount'}
                 stroke="#6366f1"
-                fillOpacity={1}
+                strokeWidth={2.2}
                 fill="url(#copilotAreaGrad)"
-                strokeWidth={2.5}
+                dot={false}
+                activeDot={{ r: 4, fill: '#818cf8', stroke: '#0c0a09', strokeWidth: 2 }}
               />
             </AreaChart>
           ) : (
-            <BarChart data={data} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ffffff0a" vertical={false} />
+            <BarChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
               <XAxis
                 dataKey={xKey}
-                stroke="#78716c"
+                stroke="#57534e"
                 tick={{ fill: '#78716c', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
+                minTickGap={20}
               />
               <YAxis
-                stroke="#78716c"
+                stroke="#57534e"
                 tick={{ fill: '#78716c', fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`}
+                tickFormatter={fmtCompactINR}
+                width={52}
               />
-              <Tooltip content={<CustomTooltip />} cursor={{ fill: '#ffffff05' }} />
+              <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
               <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', color: '#a8a29e' }} />
               {yKeys.map((yk, idx) => (
                 <Bar
                   key={yk.key}
                   dataKey={yk.key}
                   name={yk.name || yk.key}
-                  fill={yk.color || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]}
-                  radius={[6, 6, 0, 0]}
+                  fill={yk.color || CHART_COLORS[idx % CHART_COLORS.length]}
+                  fillOpacity={0.85}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={32}
                 />
               ))}
             </BarChart>

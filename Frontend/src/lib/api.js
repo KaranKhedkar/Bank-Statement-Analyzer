@@ -50,6 +50,26 @@ export const getTransactions = async (uploadId) => {
   return response.json()
 }
 
+export const fetchAllTransactions = async (ascending = true) => {
+  const PAGE_SIZE = 1000
+  const all = []
+  let from = 0
+  while (true) {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('*')
+      .order('date', { ascending })
+      .order('id', { ascending })
+      .range(from, from + PAGE_SIZE - 1)
+    if (error) throw error
+    const batch = data || []
+    all.push(...batch)
+    if (batch.length < PAGE_SIZE) break
+    from += PAGE_SIZE
+  }
+  return all
+}
+
 export const getUploads = async () => {
   const authHeader = await getAuthHeader()
   const response = await fetch(`${BASE_URL}/uploads`, {

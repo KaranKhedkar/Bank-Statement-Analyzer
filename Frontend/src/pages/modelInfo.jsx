@@ -17,8 +17,8 @@ const models = [
   },
   {
     icon: Activity,
-    iconColor: "text-teal-400",
-    iconBg: "bg-teal-500/10 border-teal-500/20",
+    iconColor: "text-sky-400",
+    iconBg: "bg-sky-500/10 border-sky-500/20",
     title: "Expense Forecasting",
     subtitle: "Seasonal Naive / Hurdle / Prophet",
     metrics: [
@@ -53,7 +53,7 @@ export default function ModelInfo() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {models.map((m) => {
           const Icon = m.icon;
           return (
@@ -63,19 +63,19 @@ export default function ModelInfo() {
             >
               <div className="p-6 border-b border-white/5">
                 <div
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center mb-4 ${m.iconBg}`}
+                  className={`w-9 h-9 rounded-lg border flex items-center justify-center mb-4 ${m.iconBg}`}
                 >
-                  <Icon size={20} className={m.iconColor} />
+                  <Icon size={17} className={m.iconColor} />
                 </div>
-                <h2 className="text-lg font-bold text-white leading-tight">{m.title}</h2>
+                <h2 className="text-base font-semibold text-white tracking-tight">{m.title}</h2>
                 <p className="text-xs text-stone-500 font-mono mt-1">{m.subtitle}</p>
               </div>
 
               <div className="p-6 flex flex-col gap-3.5 flex-1">
                 {m.metrics.map((row) => (
                   <div key={row.label} className="flex items-center justify-between">
-                    <span className="text-xs text-stone-400 font-medium">{row.label}</span>
-                    <span className="text-sm font-mono font-bold text-stone-200">{row.value}</span>
+                    <span className="text-xs text-stone-400">{row.label}</span>
+                    <span className="text-sm font-mono font-semibold text-stone-200 tabular-nums">{row.value}</span>
                   </div>
                 ))}
               </div>

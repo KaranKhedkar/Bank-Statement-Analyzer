@@ -1,656 +1,44 @@
-// import React, { useState, useMemo } from "react";
-// import {
-//   ArrowUpRight,
-//   ArrowDownRight,
-//   Wallet,
-//   TrendingDown,
-//   TrendingUp,
-//   AlertCircle,
-// } from "lucide-react";
-// import {
-//   LineChart,
-//   Line,
-//   BarChart,
-//   Bar,
-//   XAxis,
-//   YAxis,
-//   CartesianGrid,
-//   Tooltip,
-//   ResponsiveContainer,
-//   ReferenceLine,
-// } from "recharts";
-
-// export default function TrendsView({ data }) {
-//   const [barTimeframe, setBarTimeframe] = useState("daily"); // 'daily' | 'monthly'
-
-//   // --- Core Aggregation & Mathematics ---
-//   const { kpis, chartData, monthlyData, insights } = useMemo(() => {
-//     let totalIncome = 0;
-//     let totalExpense = 0;
-//     const dailyMap = {};
-//     const monthlyMap = {};
-//     let cumulativeBalance = 0;
-
-//     let peakSpend = { date: null, amount: 0 };
-//     let highestInflow = { date: null, amount: 0 };
-
-//     // Sort chronologically for accurate cumulative math
-//     const sortedData = [...data].sort(
-//       (a, b) => new Date(a.date) - new Date(b.date),
-//     );
-
-//     sortedData.forEach((tx) => {
-//       const dDate = tx.date;
-//       const mDate = dDate.substring(0, 7); // YYYY-MM
-//       const amount = tx.amount;
-//       const absAmount = Math.abs(amount);
-
-//       // KPI Accumulation
-//       if (amount > 0) totalIncome += amount;
-//       else totalExpense += absAmount;
-
-//       // Initialize Maps
-//       if (!dailyMap[dDate])
-//         dailyMap[dDate] = { date: dDate, income: 0, expense: 0, balance: 0 };
-//       if (!monthlyMap[mDate])
-//         monthlyMap[mDate] = { date: mDate, income: 0, expense: 0 };
-
-//       // Route data
-//       if (amount > 0) {
-//         dailyMap[dDate].income += amount;
-//         monthlyMap[mDate].income += amount;
-//         if (amount > highestInflow.amount)
-//           highestInflow = { date: dDate, amount };
-//       } else {
-//         dailyMap[dDate].expense += absAmount;
-//         monthlyMap[mDate].expense += absAmount;
-//         if (absAmount > peakSpend.amount)
-//           peakSpend = { date: dDate, amount: absAmount };
-//       }
-
-//       // Calculate Running Balance
-//       cumulativeBalance += amount;
-//       dailyMap[dDate].balance = cumulativeBalance;
-//     });
-
-//     return {
-//       kpis: {
-//         income: totalIncome,
-//         expense: totalExpense,
-//         net: totalIncome - totalExpense,
-//       },
-//       chartData: Object.values(dailyMap),
-//       monthlyData: Object.values(monthlyMap),
-//       insights: { peakSpend, highestInflow },
-//     };
-//   }, [data]);
-
-//   // Zero-crossing calculation for dynamic stroke gradient
-//   const maxBal = Math.max(...chartData.map((d) => d.balance), 0);
-//   const minBal = Math.min(...chartData.map((d) => d.balance), 0);
-//   const gradientOffset =
-//     maxBal === 0 && minBal === 0 ? 0 : maxBal / (maxBal - minBal);
-
-//   // --- Tooltip Architectures ---
-//   const BalanceTooltip = ({ active, payload, label }) => {
-//     if (active && payload && payload.length) {
-//       const val = payload[0].value;
-//       return (
-//         <div className="bg-stone-900 border border-white/10 p-3 rounded-lg shadow-xl z-50 min-w-35">
-//           <p className="text-stone-400 text-xs mb-2 font-mono">{label}</p>
-//           <div className="flex items-center justify-between gap-3">
-//             <span className="text-stone-200 text-sm font-medium">Balance</span>
-//             <span
-//               className={`text-sm font-mono font-bold ${val >= 0 ? "text-indigo-400" : "text-rose-400"}`}
-//             >
-//               ${val.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-//             </span>
-//           </div>
-//         </div>
-//       );
-//     }
-//     return null;
-//   };
-
-//   const BarTooltip = ({ active, payload, label }) => {
-//     if (active && payload && payload.length) {
-//       return (
-//         <div className="bg-stone-900 border border-white/10 p-3 rounded-lg shadow-xl z-50 min-w-30">
-//           <p className="text-stone-400 text-xs mb-3 font-mono">{label}</p>
-//           {payload.map((entry, index) => (
-//             <div
-//               key={index}
-//               className="flex items-center justify-between gap-4 text-sm mt-1.5"
-//             >
-//               <span className="text-stone-300 capitalize">{entry.name}</span>
-//               <span
-//                 className="font-mono font-bold"
-//                 style={{ color: entry.color }}
-//               >
-//                 $
-//                 {entry.value.toLocaleString(undefined, {
-//                   minimumFractionDigits: 0,
-//                 })}
-//               </span>
-//             </div>
-//           ))}
-//         </div>
-//       );
-//     }
-//     return null;
-//   };
-
-//   const activeBarData = barTimeframe === "daily" ? chartData : monthlyData;
-
-//   return (
-//     <div className="space-y-6">
-//       {/* Top KPI Row */}
-//       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-//         <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-center">
-//           <div className="flex items-center justify-between mb-2">
-//             <h3 className="text-stone-400 text-sm font-medium">Net Position</h3>
-//             <div className="w-8 h-8 rounded-lg bg-stone-800 border border-white/5 flex items-center justify-center">
-//               <Wallet size={14} className="text-stone-300" />
-//             </div>
-//           </div>
-//           <p className="text-3xl font-extrabold text-white">
-//             ${kpis.net.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-//           </p>
-//         </div>
-
-//         <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-center">
-//           <div className="flex items-center justify-between mb-2">
-//             <h3 className="text-stone-400 text-sm font-medium">Total Inflow</h3>
-//             <span className="flex items-center gap-1 text-[10px] font-bold text-indigo-400 bg-indigo-400/10 px-2 py-1 rounded-md uppercase border border-indigo-400/20">
-//               <ArrowUpRight size={12} /> Income
-//             </span>
-//           </div>
-//           <p className="text-3xl font-extrabold text-white">
-//             $
-//             {kpis.income.toLocaleString(undefined, {
-//               minimumFractionDigits: 2,
-//             })}
-//           </p>
-//         </div>
-
-//         <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-center">
-//           <div className="flex items-center justify-between mb-2">
-//             <h3 className="text-stone-400 text-sm font-medium">
-//               Total Outflow
-//             </h3>
-//             <span className="flex items-center gap-1 text-[10px] font-bold text-rose-400 bg-rose-400/10 px-2 py-1 rounded-md uppercase border border-rose-400/20">
-//               <ArrowDownRight size={12} /> Expense
-//             </span>
-//           </div>
-//           <p className="text-3xl font-extrabold text-white">
-//             $
-//             {kpis.expense.toLocaleString(undefined, {
-//               minimumFractionDigits: 2,
-//             })}
-//           </p>
-//         </div>
-//       </div>
-
-//       {/* 70/30 Hero Chart Section: Available Balance */}
-//       <div className="bg-stone-900/50 backdrop-blur-md rounded-3xl border border-white/5 shadow-sm overflow-hidden flex flex-col lg:flex-row">
-//         {/* Left: 70% Chart */}
-//         <div className="flex-1 p-6 lg:border-r border-white/5">
-//           <div className="mb-6">
-//             <h2 className="text-sm font-bold text-white">Balance Trajectory</h2>
-//             <p className="text-xs text-stone-500 font-mono mt-0.5">
-//               Cumulative net flow analysis
-//             </p>
-//           </div>
-//           <div className="h-70 w-full">
-//             <ResponsiveContainer width="100%" height="100%">
-//               <LineChart
-//                 data={chartData}
-//                 margin={{ top: 10, right: 10, bottom: 0, left: 0 }}
-//               >
-//                 <defs>
-//                   <linearGradient id="splitColor" x1="0" y1="0" x2="0" y2="1">
-//                     <stop
-//                       offset={gradientOffset}
-//                       stopColor="#6366f1"
-//                       stopOpacity={1}
-//                     />
-//                     <stop
-//                       offset={gradientOffset}
-//                       stopColor="#e11d48"
-//                       stopOpacity={1}
-//                     />
-//                   </linearGradient>
-//                 </defs>
-//                 <CartesianGrid
-//                   strokeDasharray="3 3"
-//                   stroke="#ffffff04"
-//                   vertical={false}
-//                 />
-//                 <XAxis
-//                   dataKey="date"
-//                   stroke="#78716c"
-//                   tick={{ fill: "#78716c", fontSize: 11 }}
-//                   axisLine={false}
-//                   tickLine={false}
-//                   dy={10}
-//                   tickFormatter={(val) => val.split("-").slice(1).join("/")}
-//                 />
-//                 <YAxis
-//                   stroke="#78716c"
-//                   tick={{ fill: "#78716c", fontSize: 11 }}
-//                   axisLine={false}
-//                   tickLine={false}
-//                   dx={-10}
-//                   tickFormatter={(val) => `$${(val / 1000).toFixed(1)}k`}
-//                 />
-//                 <Tooltip
-//                   content={<BalanceTooltip />}
-//                   cursor={{ stroke: "#ffffff10", strokeWidth: 1 }}
-//                 />
-//                 <ReferenceLine y={0} stroke="#ffffff10" strokeWidth={1} />
-//                 <Line
-//                   type="monotone"
-//                   dataKey="balance"
-//                   stroke="url(#splitColor)"
-//                   strokeWidth={3}
-//                   dot={false}
-//                   activeDot={{
-//                     r: 5,
-//                     fill: "#1c1917",
-//                     stroke: "#a8a29e",
-//                     strokeWidth: 2,
-//                   }}
-//                 />
-//               </LineChart>
-//             </ResponsiveContainer>
-//           </div>
-//         </div>
-
-//         {/* Right: 30% Insights Panel */}
-//         <div className="w-full lg:w-72 bg-stone-950/30 p-6 flex flex-col gap-6">
-//           <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider font-mono">
-//             Key Insights
-//           </h3>
-
-//           <div className="space-y-1">
-//             <div className="flex items-center gap-2 text-stone-400 mb-1">
-//               <TrendingDown size={14} className="text-rose-400" />
-//               <span className="text-xs font-medium">Peak Spend</span>
-//             </div>
-//             <p className="text-lg font-extrabold text-white">
-//               $
-//               {insights.peakSpend.amount.toLocaleString(undefined, {
-//                 minimumFractionDigits: 0,
-//               })}
-//             </p>
-//             <p className="text-[11px] text-stone-500 font-mono">
-//               {insights.peakSpend.date || "N/A"}
-//             </p>
-//           </div>
-
-//           <div className="space-y-1">
-//             <div className="flex items-center gap-2 text-stone-400 mb-1">
-//               <TrendingUp size={14} className="text-indigo-400" />
-//               <span className="text-xs font-medium">Highest Inflow</span>
-//             </div>
-//             <p className="text-lg font-extrabold text-white">
-//               $
-//               {insights.highestInflow.amount.toLocaleString(undefined, {
-//                 minimumFractionDigits: 0,
-//               })}
-//             </p>
-//             <p className="text-[11px] text-stone-500 font-mono">
-//               {insights.highestInflow.date || "N/A"}
-//             </p>
-//           </div>
-
-//           <div className="space-y-1 mt-auto pt-4 border-t border-white/5">
-//             <div className="flex items-center gap-2 text-stone-400 mb-1">
-//               <AlertCircle size={14} className="text-stone-500" />
-//               <span className="text-xs font-medium">Volatility Index</span>
-//             </div>
-//             <p className="text-sm font-bold text-stone-300">Moderate</p>
-//           </div>
-//         </div>
-//       </div>
-
-//       {/* Grouped Comparative Bar Chart */}
-//       <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-3xl border border-white/5 shadow-sm flex flex-col">
-//         <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
-//           <div>
-//             <h2 className="text-sm font-bold text-white">Income vs Expense</h2>
-//             <p className="text-xs text-stone-500 font-mono mt-0.5">
-//               Absolute magnitude comparison
-//             </p>
-//           </div>
-
-//           <div className="flex items-center bg-stone-950 border border-white/5 rounded-lg p-1 shadow-sm">
-//             <button
-//               onClick={() => setBarTimeframe("daily")}
-//               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-//                 barTimeframe === "daily"
-//                   ? "bg-stone-800 text-white shadow-sm border border-white/5"
-//                   : "text-stone-500 hover:text-stone-300"
-//               }`}
-//             >
-//               Daily
-//             </button>
-//             <button
-//               onClick={() => setBarTimeframe("monthly")}
-//               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-//                 barTimeframe === "monthly"
-//                   ? "bg-stone-800 text-white shadow-sm border border-white/5"
-//                   : "text-stone-500 hover:text-stone-300"
-//               }`}
-//             >
-//               Monthly
-//             </button>
-//           </div>
-//         </div>
-
-//         <div className="h-70 w-full mt-2">
-//           <ResponsiveContainer width="100%" height="100%">
-//             <BarChart
-//               data={activeBarData}
-//               margin={{ top: 10, right: 0, bottom: 0, left: 0 }}
-//               barGap={2}
-//               barSize={10}
-//             >
-//               <CartesianGrid
-//                 strokeDasharray="3 3"
-//                 stroke="#ffffff04"
-//                 vertical={false}
-//               />
-//               <XAxis
-//                 dataKey="date"
-//                 stroke="#78716c"
-//                 tick={{ fill: "#78716c", fontSize: 11 }}
-//                 axisLine={false}
-//                 tickLine={false}
-//                 dy={10}
-//                 tickFormatter={(val) =>
-//                   barTimeframe === "daily"
-//                     ? val.split("-").slice(1).join("/")
-//                     : val
-//                 }
-//               />
-//               <YAxis
-//                 stroke="#78716c"
-//                 tick={{ fill: "#78716c", fontSize: 11 }}
-//                 axisLine={false}
-//                 tickLine={false}
-//                 dx={-10}
-//                 tickFormatter={(val) => `$${(val / 1000).toFixed(0)}k`}
-//               />
-//               <Tooltip
-//                 content={<BarTooltip />}
-//                 cursor={{ fill: "#ffffff03" }}
-//               />
-//               <Bar dataKey="income" fill="#6366f1" radius={[4, 4, 0, 0]} />
-//               <Bar dataKey="expense" fill="#ec4899" radius={[4, 4, 0, 0]} />
-//             </BarChart>
-//           </ResponsiveContainer>
-//         </div>
-//       </div>
-//     </div>
-//   );
-// }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// import React, { useState, useMemo } from 'react';
-// import {
-//   ArrowUpRight, ArrowDownRight, Wallet,
-//   TrendingDown, TrendingUp, AlertCircle,
-// } from 'lucide-react';
-// import {
-//   LineChart, Line, BarChart, Bar,
-//   XAxis, YAxis, CartesianGrid, Tooltip,
-//   ResponsiveContainer, ReferenceLine,
-// } from 'recharts';
-
-// export default function TrendsView({ data }) {
-//   const [barTimeframe, setBarTimeframe] = useState('monthly');
-
-//   const { kpis, chartData, monthlyData, insights } = useMemo(() => {
-//     let totalIncome = 0;
-//     let totalExpense = 0;
-//     const dailyMap = {};
-//     const monthlyMap = {};
-//     let cumulativeBalance = 0;
-//     let peakSpend = { date: null, amount: 0 };
-//     let highestInflow = { date: null, amount: 0 };
-
-//     const sorted = [...data].sort((a, b) => new Date(a.date) - new Date(b.date));
-
-//     sorted.forEach((tx) => {
-//       const dDate = tx.date;
-//       const mDate = dDate.substring(0, 7);
-//       const amount = Number(tx.amount);
-//       const isCredit = tx.type === 'credit';
-
-//       if (isCredit) totalIncome += amount;
-//       else totalExpense += amount;
-
-//       if (!dailyMap[dDate]) dailyMap[dDate] = { date: dDate, income: 0, expense: 0, balance: 0 };
-//       if (!monthlyMap[mDate]) monthlyMap[mDate] = { date: mDate, income: 0, expense: 0 };
-
-//       if (isCredit) {
-//         dailyMap[dDate].income += amount;
-//         monthlyMap[mDate].income += amount;
-//         if (amount > highestInflow.amount) highestInflow = { date: dDate, amount };
-//         cumulativeBalance += amount;
-//       } else {
-//         dailyMap[dDate].expense += amount;
-//         monthlyMap[mDate].expense += amount;
-//         if (amount > peakSpend.amount) peakSpend = { date: dDate, amount };
-//         cumulativeBalance -= amount;
-//       }
-
-//       dailyMap[dDate].balance = cumulativeBalance;
-//     });
-
-//     return {
-//       kpis: { income: totalIncome, expense: totalExpense, net: totalIncome - totalExpense },
-//       chartData: Object.values(dailyMap),
-//       monthlyData: Object.values(monthlyMap),
-//       insights: { peakSpend, highestInflow },
-//     };
-//   }, [data]);
-
-//   const maxBal = Math.max(...chartData.map((d) => d.balance), 0);
-//   const minBal = Math.min(...chartData.map((d) => d.balance), 0);
-//   const gradientOffset = maxBal === 0 && minBal === 0 ? 0 : maxBal / (maxBal - minBal);
-//   const activeBarData = barTimeframe === 'daily' ? chartData : monthlyData;
-
-//   const fmt = (val) => `₹${Number(val).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`;
-//   const fmtK = (val) => `₹${(val / 1000).toFixed(0)}k`;
-
-//   const BalanceTooltip = ({ active, payload, label }) => {
-//     if (!active || !payload?.length) return null;
-//     const val = payload[0].value;
-//     return (
-//       <div className="bg-stone-900 border border-white/10 p-3 rounded-lg shadow-xl min-w-35">
-//         <p className="text-stone-400 text-xs mb-2 font-mono">{label}</p>
-//         <div className="flex items-center justify-between gap-3">
-//           <span className="text-stone-200 text-sm font-medium">Balance</span>
-//           <span className={`text-sm font-mono font-bold ${val >= 0 ? 'text-indigo-400' : 'text-rose-400'}`}>
-//             {fmt(val)}
-//           </span>
-//         </div>
-//       </div>
-//     );
-//   };
-
-//   const BarTooltip = ({ active, payload, label }) => {
-//     if (!active || !payload?.length) return null;
-//     return (
-//       <div className="bg-stone-900 border border-white/10 p-3 rounded-lg shadow-xl min-w-30">
-//         <p className="text-stone-400 text-xs mb-3 font-mono">{label}</p>
-//         {payload.map((entry, i) => (
-//           <div key={i} className="flex items-center justify-between gap-4 text-sm mt-1.5">
-//             <span className="text-stone-300 capitalize">{entry.name}</span>
-//             <span className="font-mono font-bold" style={{ color: entry.color }}>{fmt(entry.value)}</span>
-//           </div>
-//         ))}
-//       </div>
-//     );
-//   };
-
-//   return (
-//     <div className="space-y-6">
-
-//       {/* KPI Row */}
-//       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-//         {[
-//           { label: 'Net Position', value: kpis.net, icon: <Wallet size={14} className="text-stone-300" />, badge: null },
-//           { label: 'Total Inflow', value: kpis.income, icon: null, badge: <span className="flex items-center gap-1 text-[10px] font-bold text-indigo-400 bg-indigo-400/10 px-2 py-1 rounded-md uppercase border border-indigo-400/20"><ArrowUpRight size={12} /> Income</span> },
-//           { label: 'Total Outflow', value: kpis.expense, icon: null, badge: <span className="flex items-center gap-1 text-[10px] font-bold text-rose-400 bg-rose-400/10 px-2 py-1 rounded-md uppercase border border-rose-400/20"><ArrowDownRight size={12} /> Expense</span> },
-//         ].map((kpi, i) => (
-//           <div key={i} className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-center">
-//             <div className="flex items-center justify-between mb-2">
-//               <h3 className="text-stone-400 text-sm font-medium">{kpi.label}</h3>
-//               {kpi.icon && <div className="w-8 h-8 rounded-lg bg-stone-800 border border-white/5 flex items-center justify-center">{kpi.icon}</div>}
-//               {kpi.badge}
-//             </div>
-//             <p className={`text-3xl font-extrabold ${i === 0 && kpi.value < 0 ? 'text-rose-400' : 'text-white'}`}>
-//               {fmt(kpi.value)}
-//             </p>
-//           </div>
-//         ))}
-//       </div>
-
-//       {/* Balance Trajectory + Insights */}
-//       <div className="bg-stone-900/50 backdrop-blur-md rounded-3xl border border-white/5 shadow-sm overflow-hidden flex flex-col lg:flex-row">
-//         <div className="flex-1 p-6 lg:border-r border-white/5">
-//           <div className="mb-6">
-//             <h2 className="text-sm font-bold text-white">Balance Trajectory</h2>
-//             <p className="text-xs text-stone-500 font-mono mt-0.5">Cumulative net flow analysis</p>
-//           </div>
-//           <div className="h-70 w-full">
-//             <ResponsiveContainer width="100%" height="100%">
-//               <LineChart data={chartData} margin={{ top: 10, right: 10, bottom: 0, left: 0 }}>
-//                 <defs>
-//                   <linearGradient id="splitColor" x1="0" y1="0" x2="0" y2="1">
-//                     <stop offset={gradientOffset} stopColor="#6366f1" stopOpacity={1} />
-//                     <stop offset={gradientOffset} stopColor="#e11d48" stopOpacity={1} />
-//                   </linearGradient>
-//                 </defs>
-//                 <CartesianGrid strokeDasharray="3 3" stroke="#ffffff04" vertical={false} />
-//                 <XAxis dataKey="date" stroke="#78716c" tick={{ fill: '#78716c', fontSize: 11 }} axisLine={false} tickLine={false} dy={10}
-//                   tickFormatter={(val) => val.split('-').slice(1).join('/')} />
-//                 <YAxis stroke="#78716c" tick={{ fill: '#78716c', fontSize: 11 }} axisLine={false} tickLine={false} dx={-10} tickFormatter={fmtK} />
-//                 <Tooltip content={<BalanceTooltip />} cursor={{ stroke: '#ffffff10', strokeWidth: 1 }} />
-//                 <ReferenceLine y={0} stroke="#ffffff10" strokeWidth={1} />
-//                 <Line type="monotone" dataKey="balance" stroke="url(#splitColor)" strokeWidth={3} dot={false}
-//                   activeDot={{ r: 5, fill: '#1c1917', stroke: '#a8a29e', strokeWidth: 2 }} />
-//               </LineChart>
-//             </ResponsiveContainer>
-//           </div>
-//         </div>
-
-//         <div className="w-full lg:w-72 bg-stone-950/30 p-6 flex flex-col gap-6">
-//           <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider font-mono">Key Insights</h3>
-//           <div className="space-y-1">
-//             <div className="flex items-center gap-2 text-stone-400 mb-1">
-//               <TrendingDown size={14} className="text-rose-400" />
-//               <span className="text-xs font-medium">Peak Spend Day</span>
-//             </div>
-//             <p className="text-lg font-extrabold text-white">{fmt(insights.peakSpend.amount)}</p>
-//             <p className="text-[11px] text-stone-500 font-mono">{insights.peakSpend.date || 'N/A'}</p>
-//           </div>
-//           <div className="space-y-1">
-//             <div className="flex items-center gap-2 text-stone-400 mb-1">
-//               <TrendingUp size={14} className="text-indigo-400" />
-//               <span className="text-xs font-medium">Highest Inflow Day</span>
-//             </div>
-//             <p className="text-lg font-extrabold text-white">{fmt(insights.highestInflow.amount)}</p>
-//             <p className="text-[11px] text-stone-500 font-mono">{insights.highestInflow.date || 'N/A'}</p>
-//           </div>
-//           <div className="space-y-1 mt-auto pt-4 border-t border-white/5">
-//             <div className="flex items-center gap-2 text-stone-400 mb-1">
-//               <AlertCircle size={14} className="text-stone-500" />
-//               <span className="text-xs font-medium">Total Transactions</span>
-//             </div>
-//             <p className="text-sm font-bold text-stone-300">{data.length.toLocaleString('en-IN')}</p>
-//           </div>
-//         </div>
-//       </div>
-
-//       {/* Income vs Expense Bar Chart */}
-//       <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-3xl border border-white/5 shadow-sm">
-//         <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
-//           <div>
-//             <h2 className="text-sm font-bold text-white">Income vs Expense</h2>
-//             <p className="text-xs text-stone-500 font-mono mt-0.5">Absolute magnitude comparison</p>
-//           </div>
-//           <div className="flex items-center bg-stone-950 border border-white/5 rounded-lg p-1">
-//             {['daily', 'monthly'].map((tf) => (
-//               <button key={tf} onClick={() => setBarTimeframe(tf)}
-//                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer capitalize ${
-//                   barTimeframe === tf ? 'bg-stone-800 text-white border border-white/5' : 'text-stone-500 hover:text-stone-300'
-//                 }`}>
-//                 {tf}
-//               </button>
-//             ))}
-//           </div>
-//         </div>
-//         <div className="h-70 w-full">
-//           <ResponsiveContainer width="100%" height="100%">
-//             <BarChart data={activeBarData} margin={{ top: 10, right: 0, bottom: 0, left: 0 }} barGap={2} barSize={10}>
-//               <CartesianGrid strokeDasharray="3 3" stroke="#ffffff04" vertical={false} />
-//               <XAxis dataKey="date" stroke="#78716c" tick={{ fill: '#78716c', fontSize: 11 }} axisLine={false} tickLine={false} dy={10}
-//                 tickFormatter={(val) => barTimeframe === 'daily' ? val.split('-').slice(1).join('/') : val} />
-//               <YAxis stroke="#78716c" tick={{ fill: '#78716c', fontSize: 11 }} axisLine={false} tickLine={false} dx={-10} tickFormatter={fmtK} />
-//               <Tooltip content={<BarTooltip />} cursor={{ fill: '#ffffff03' }} />
-//               <Bar dataKey="income" fill="#6366f1" radius={[4, 4, 0, 0]} />
-//               <Bar dataKey="expense" fill="#ec4899" radius={[4, 4, 0, 0]} />
-//             </BarChart>
-//           </ResponsiveContainer>
-//         </div>
-//       </div>
-
-//     </div>
-//   );
-// }
-
-
-
-
-
-
-
-
-
-
-
-//gemini code:
 import React, { useState, useMemo } from 'react';
 import {
-  ArrowUpRight, ArrowDownRight, Wallet,
-  TrendingDown, TrendingUp, AlertCircle,
+  ArrowUpRight,
+  ArrowDownRight,
+  TrendingDown,
+  TrendingUp,
 } from 'lucide-react';
 import {
-  LineChart, Line, BarChart, Bar,
-  XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, ReferenceLine,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  ReferenceLine,
 } from 'recharts';
+
+const fmtINR = (val) => `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+const fmtCompactINR = (val) => {
+  const n = Number(val || 0);
+  const abs = Math.abs(n);
+  if (abs >= 100000) return `₹${(n / 100000).toFixed(abs >= 1000000 ? 0 : 1)}L`;
+  if (abs >= 1000) return `₹${(n / 1000).toFixed(abs >= 10000 ? 0 : 1)}k`;
+  return `₹${n.toFixed(0)}`;
+};
+const fmtMonthLabel = (ym) => {
+  const d = new Date(`${ym}-02`);
+  return `${d.toLocaleString('default', { month: 'short' })} '${String(d.getFullYear()).slice(-2)}`;
+};
+const fmtShortDate = (iso) => {
+  const parts = String(iso || '').split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
+};
 
 export default function TrendsView({ data }) {
   const [barTimeframe, setBarTimeframe] = useState('monthly');
 
-  const { kpis, chartData, monthlyData, insights } = useMemo(() => {
+  const { kpis, chartData, monthlyData, insights, gradientOffset } = useMemo(() => {
     let totalIncome = 0;
     let totalExpense = 0;
     const dailyMap = {};
@@ -658,62 +46,84 @@ export default function TrendsView({ data }) {
     let peakSpend = { date: null, amount: 0 };
     let highestInflow = { date: null, amount: 0 };
 
-    // Important: Keep chronological order for the trajectory
     const sorted = [...data].sort((a, b) => new Date(a.date) - new Date(b.date));
+    const hasRealBalance = sorted.some(
+      (tx) => tx.balance !== null && tx.balance !== undefined && Number(tx.balance) !== 0
+    );
+    let runningNet = 0;
 
     sorted.forEach((tx) => {
       const dDate = tx.date;
-      const mDate = dDate.substring(0, 7);
-      const amount = Number(tx.amount);
+      const mDate = String(dDate || '').substring(0, 7);
+      const amount = Number(tx.amount) || 0;
       const isCredit = tx.type === 'credit';
-      const realBalance = Number(tx.balance || 0);
 
-      if (isCredit) totalIncome += amount;
-      else totalExpense += amount;
+      if (isCredit) {
+        totalIncome += amount;
+        runningNet += amount;
+      } else {
+        totalExpense += amount;
+        runningNet -= amount;
+      }
 
       if (!dailyMap[dDate]) dailyMap[dDate] = { date: dDate, income: 0, expense: 0, balance: 0 };
-      if (!monthlyMap[mDate]) monthlyMap[mDate] = { date: mDate, income: 0, expense: 0 };
+      if (mDate.length === 7 && !monthlyMap[mDate]) {
+        monthlyMap[mDate] = { date: mDate, label: fmtMonthLabel(mDate), income: 0, expense: 0 };
+      }
 
       if (isCredit) {
         dailyMap[dDate].income += amount;
-        monthlyMap[mDate].income += amount;
+        if (monthlyMap[mDate]) monthlyMap[mDate].income += amount;
         if (amount > highestInflow.amount) highestInflow = { date: dDate, amount };
       } else {
         dailyMap[dDate].expense += amount;
-        monthlyMap[mDate].expense += amount;
+        if (monthlyMap[mDate]) monthlyMap[mDate].expense += amount;
         if (amount > peakSpend.amount) peakSpend = { date: dDate, amount };
       }
 
-      // SET BALANCE DIRECTLY FROM DATA FIELD
-      dailyMap[dDate].balance = realBalance;
+      dailyMap[dDate].balance = hasRealBalance ? Number(tx.balance || 0) : runningNet;
     });
+
+    const dailyArr = Object.values(dailyMap);
+    const maxBal = Math.max(...dailyArr.map((d) => d.balance), 0);
+    const minBal = Math.min(...dailyArr.map((d) => d.balance), 0);
+    const offset =
+      minBal >= 0 ? 1 : maxBal <= 0 ? 0 : maxBal / (maxBal - minBal);
+    const avgMonthlySpend = Object.keys(monthlyMap).length
+      ? totalExpense / Object.keys(monthlyMap).length
+      : 0;
 
     return {
       kpis: { income: totalIncome, expense: totalExpense, net: totalIncome - totalExpense },
-      chartData: Object.values(dailyMap),
-      monthlyData: Object.values(monthlyMap),
-      insights: { peakSpend, highestInflow },
+      chartData: dailyArr,
+      monthlyData: Object.values(monthlyMap).sort((a, b) => a.date.localeCompare(b.date)),
+      insights: {
+        peakSpend,
+        highestInflow,
+        avgMonthlySpend,
+        totalTxns: data.length,
+        hasNegative: minBal < 0,
+        hasRealBalance,
+      },
+      gradientOffset: offset,
     };
   }, [data]);
 
-  const maxBal = Math.max(...chartData.map((d) => d.balance), 0);
-  const minBal = Math.min(...chartData.map((d) => d.balance), 0);
-  const gradientOffset = maxBal === 0 && minBal === 0 ? 0 : maxBal / (maxBal - minBal);
   const activeBarData = barTimeframe === 'daily' ? chartData : monthlyData;
-
-  const fmt = (val) => `₹${Number(val).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`;
-  const fmtK = (val) => `₹${(val / 1000).toFixed(0)}k`;
 
   const BalanceTooltip = ({ active, payload, label }) => {
     if (!active || !payload?.length) return null;
     const val = payload[0].value;
     return (
-      <div className="bg-stone-900 border border-white/10 p-3 rounded-lg shadow-xl min-w-35">
-        <p className="text-stone-400 text-xs mb-2 font-mono">{label}</p>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-stone-200 text-sm font-medium">Balance</span>
-          <span className={`text-sm font-mono font-bold ${val >= 0 ? 'text-indigo-400' : 'text-rose-400'}`}>
-            {fmt(val)}
+      <div className="bg-stone-950/95 backdrop-blur-md border border-white/10 px-3.5 py-2.5 rounded-xl shadow-2xl min-w-[170px]">
+        <p className="text-[11px] font-medium text-stone-400 mb-2 font-mono">{label}</p>
+        <div className="flex items-center justify-between gap-4 text-xs">
+          <span className="flex items-center gap-2 text-stone-300">
+            <span className={`w-2 h-2 rounded-full ${val >= 0 ? 'bg-indigo-500' : 'bg-rose-500'}`} />
+            Balance
+          </span>
+          <span className={`font-mono font-semibold tabular-nums ${val >= 0 ? 'text-white' : 'text-rose-400'}`}>
+            {fmtINR(val)}
           </span>
         </div>
       </div>
@@ -722,123 +132,238 @@ export default function TrendsView({ data }) {
 
   const BarTooltip = ({ active, payload, label }) => {
     if (!active || !payload?.length) return null;
+    const inc = payload.find((p) => p.dataKey === 'income')?.value || 0;
+    const exp = payload.find((p) => p.dataKey === 'expense')?.value || 0;
+    const net = inc - exp;
     return (
-      <div className="bg-stone-900 border border-white/10 p-3 rounded-lg shadow-xl min-w-30">
-        <p className="text-stone-400 text-xs mb-3 font-mono">{label}</p>
-        {payload.map((entry, i) => (
-          <div key={i} className="flex items-center justify-between gap-4 text-sm mt-1.5">
-            <span className="text-stone-300 capitalize">{entry.name}</span>
-            <span className="font-mono font-bold" style={{ color: entry.color }}>{fmt(entry.value)}</span>
+      <div className="bg-stone-950/95 backdrop-blur-md border border-white/10 px-3.5 py-2.5 rounded-xl shadow-2xl min-w-[185px]">
+        <p className="text-[11px] font-medium text-stone-400 mb-2 font-mono">
+          {barTimeframe === 'monthly' ? fmtMonthLabel(label) : label}
+        </p>
+        <div className="space-y-1.5 text-xs">
+          <div className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-2 text-stone-300">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" /> Income
+            </span>
+            <span className="font-mono font-semibold text-white tabular-nums">{fmtINR(inc)}</span>
           </div>
-        ))}
+          <div className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-2 text-stone-300">
+              <span className="w-2 h-2 rounded-full bg-indigo-500" /> Expense
+            </span>
+            <span className="font-mono font-semibold text-white tabular-nums">{fmtINR(exp)}</span>
+          </div>
+          <div className="pt-1.5 mt-1 border-t border-white/10 flex items-center justify-between gap-4">
+            <span className="text-stone-400">Net</span>
+            <span className={`font-mono font-semibold tabular-nums ${net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {net >= 0 ? '+' : '−'}{fmtINR(Math.abs(net))}
+            </span>
+          </div>
+        </div>
       </div>
     );
   };
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {[
-          { label: 'Net Position', value: kpis.net, icon: <Wallet size={14} className="text-stone-300" />, badge: null },
-          { label: 'Total Inflow', value: kpis.income, icon: null, badge: <span className="flex items-center gap-1 text-[10px] font-bold text-indigo-400 bg-indigo-400/10 px-2 py-1 rounded-md uppercase border border-indigo-400/20"><ArrowUpRight size={12} /> Income</span> },
-          { label: 'Total Outflow', value: kpis.expense, icon: null, badge: <span className="flex items-center gap-1 text-[10px] font-bold text-rose-400 bg-rose-400/10 px-2 py-1 rounded-md uppercase border border-rose-400/20"><ArrowDownRight size={12} /> Expense</span> },
-        ].map((kpi, i) => (
-          <div key={i} className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-center">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-stone-400 text-sm font-medium">{kpi.label}</h3>
-              {kpi.badge}
-            </div>
-            <p className={`text-3xl font-extrabold ${i === 0 && kpi.value < 0 ? 'text-rose-400' : 'text-white'}`}>
-              {fmt(kpi.value)}
-            </p>
+      {/* KPI Row */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5 flex flex-col justify-between">
+          <h3 className="text-stone-400 text-xs font-medium uppercase tracking-wider">Net Position</h3>
+          <p className={`text-3xl font-bold font-mono tabular-nums mt-2 ${kpis.net < 0 ? 'text-rose-400' : 'text-white'}`}>
+            {kpis.net < 0 ? '−' : ''}{fmtINR(Math.abs(kpis.net))}
+          </p>
+        </div>
+
+        <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <h3 className="text-stone-400 text-xs font-medium uppercase tracking-wider">Total Inflow</h3>
+            <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+              <ArrowUpRight size={12} /> Income
+            </span>
           </div>
-        ))}
+          <p className="text-3xl font-bold text-white font-mono tabular-nums mt-2">{fmtINR(kpis.income)}</p>
+        </div>
+
+        <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <h3 className="text-stone-400 text-xs font-medium uppercase tracking-wider">Total Outflow</h3>
+            <span className="flex items-center gap-1 text-[10px] font-semibold text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-500/20">
+              <ArrowDownRight size={12} /> Expense
+            </span>
+          </div>
+          <p className="text-3xl font-bold text-white font-mono tabular-nums mt-2">{fmtINR(kpis.expense)}</p>
+        </div>
       </div>
 
-      <div className="bg-stone-900/50 backdrop-blur-md rounded-3xl border border-white/5 shadow-sm overflow-hidden flex flex-col lg:flex-row">
-        <div className="flex-1 p-6 lg:border-r border-white/5">
+      {/* Balance Trajectory + Key Insights */}
+      <div className="bg-stone-900/50 backdrop-blur-md rounded-2xl border border-white/5 overflow-hidden flex flex-col lg:flex-row">
+        <div className="flex-1 p-6 lg:border-r border-white/5 min-w-0">
           <div className="mb-6">
-            <h2 className="text-sm font-bold text-white">Balance Trajectory</h2>
-            <p className="text-xs text-stone-500 font-mono mt-0.5">Real-time closing balance tracking</p>
+            <h2 className="text-base font-semibold text-white tracking-tight">
+              {insights.hasRealBalance ? 'Balance Trajectory' : 'Cumulative Cashflow'}
+            </h2>
+            <p className="text-xs text-stone-400 mt-0.5">
+              {insights.hasRealBalance
+                ? 'Closing account balance across statement history'
+                : 'Cumulative net flow (closing balance column not present in upload)'}
+            </p>
           </div>
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData} margin={{ top: 10, right: 10, bottom: 0, left: 0 }}>
+          <div className="h-[290px] w-full min-w-0">
+            <ResponsiveContainer width="100%" height={290} minWidth={0}>
+              <AreaChart data={chartData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
                 <defs>
-                  <linearGradient id="splitColor" x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient id="txBalStroke" x1="0" y1="0" x2="0" y2="1">
                     <stop offset={gradientOffset} stopColor="#6366f1" stopOpacity={1} />
-                    <stop offset={gradientOffset} stopColor="#e11d48" stopOpacity={1} />
+                    <stop offset={gradientOffset} stopColor="#f43f5e" stopOpacity={1} />
+                  </linearGradient>
+                  <linearGradient id="txBalFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#6366f1" stopOpacity={0.26} />
+                    <stop offset="100%" stopColor="#6366f1" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#ffffff04" vertical={false} />
-                <XAxis dataKey="date" stroke="#78716c" tick={{ fill: '#78716c', fontSize: 11 }} axisLine={false} tickLine={false} dy={10}
-                  tickFormatter={(val) => val.split('-').slice(1).join('/')} />
-                <YAxis stroke="#78716c" tick={{ fill: '#78716c', fontSize: 11 }} axisLine={false} tickLine={false} dx={-10} tickFormatter={fmtK} />
-                <Tooltip content={<BalanceTooltip />} cursor={{ stroke: '#ffffff10', strokeWidth: 1 }} />
-                <ReferenceLine y={0} stroke="#ffffff10" strokeWidth={1} />
-                <Line type="monotone" dataKey="balance" stroke="url(#splitColor)" strokeWidth={3} dot={false}
-                  activeDot={{ r: 5, fill: '#1c1917', stroke: '#a8a29e', strokeWidth: 2 }} />
-              </LineChart>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  stroke="#57534e"
+                  tick={{ fill: '#78716c', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  minTickGap={32}
+                  dy={8}
+                  tickFormatter={fmtShortDate}
+                />
+                <YAxis
+                  stroke="#57534e"
+                  tick={{ fill: '#78716c', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={fmtCompactINR}
+                  width={56}
+                />
+                <Tooltip
+                  content={<BalanceTooltip />}
+                  cursor={{ stroke: 'rgba(255,255,255,0.12)', strokeDasharray: '3 3' }}
+                />
+                {insights.hasNegative && (
+                  <ReferenceLine y={0} stroke="rgba(255,255,255,0.15)" strokeWidth={1} />
+                )}
+                <Area
+                  type="monotone"
+                  dataKey="balance"
+                  stroke="url(#txBalStroke)"
+                  strokeWidth={2.2}
+                  fill="url(#txBalFill)"
+                  dot={false}
+                  activeDot={{ r: 4.5, fill: '#818cf8', stroke: '#0c0a09', strokeWidth: 2 }}
+                />
+              </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="w-full lg:w-72 bg-stone-950/30 p-6 flex flex-col gap-6">
-          <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider font-mono">Key Insights</h3>
+        <div className="w-full lg:w-72 bg-stone-950/30 p-6 flex flex-col gap-5 shrink-0">
+          <h3 className="text-[10px] font-semibold text-stone-500 uppercase tracking-widest">
+            Key Highlights
+          </h3>
+
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-stone-400 mb-1">
-              <TrendingDown size={14} className="text-rose-400" />
-              <span className="text-xs font-medium">Peak Spend Day</span>
+            <div className="flex items-center gap-2 text-stone-400">
+              <TrendingDown size={13} className="text-rose-400" />
+              <span className="text-xs">Peak Spend Txn</span>
             </div>
-            <p className="text-lg font-extrabold text-white">{fmt(insights.peakSpend.amount)}</p>
-            <p className="text-[11px] text-stone-500 font-mono">{insights.peakSpend.date || 'N/A'}</p>
+            <p className="text-lg font-bold text-white font-mono tabular-nums">
+              {fmtINR(insights.peakSpend.amount)}
+            </p>
+            <p className="text-[11px] text-stone-500 font-mono">{insights.peakSpend.date || '—'}</p>
           </div>
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-stone-400 mb-1">
-              <TrendingUp size={14} className="text-indigo-400" />
-              <span className="text-xs font-medium">Highest Inflow Day</span>
+
+          <div className="space-y-1 pt-4 border-t border-white/5">
+            <div className="flex items-center gap-2 text-stone-400">
+              <TrendingUp size={13} className="text-emerald-400" />
+              <span className="text-xs">Highest Inflow Txn</span>
             </div>
-            <p className="text-lg font-extrabold text-white">{fmt(insights.highestInflow.amount)}</p>
-            <p className="text-[11px] text-stone-500 font-mono">{insights.highestInflow.date || 'N/A'}</p>
+            <p className="text-lg font-bold text-white font-mono tabular-nums">
+              {fmtINR(insights.highestInflow.amount)}
+            </p>
+            <p className="text-[11px] text-stone-500 font-mono">{insights.highestInflow.date || '—'}</p>
+          </div>
+
+          <div className="space-y-1 pt-4 border-t border-white/5 mt-auto">
+            <span className="text-xs text-stone-400">Avg Monthly Outflow</span>
+            <p className="text-base font-semibold text-stone-200 font-mono tabular-nums">
+              {fmtINR(insights.avgMonthlySpend)}
+            </p>
+            <p className="text-[11px] text-stone-500 tabular-nums">
+              {insights.totalTxns.toLocaleString('en-IN')} total transactions
+            </p>
           </div>
         </div>
       </div>
-      
 
-
-       {/* Income vs Expense Bar Chart */}
-      <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-3xl border border-white/5 shadow-sm">
-        <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+      {/* Income vs Expense Grouped Bar Chart */}
+      <div className="bg-stone-900/50 backdrop-blur-md p-6 rounded-2xl border border-white/5">
+        <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
-            <h2 className="text-sm font-bold text-white">Income vs Expense</h2>
-            <p className="text-xs text-stone-500 font-mono mt-0.5">Absolute magnitude comparison</p>
+            <h2 className="text-base font-semibold text-white tracking-tight">Income vs. Expense</h2>
+            <p className="text-xs text-stone-400 mt-0.5">Credits and debits side by side</p>
           </div>
-          <div className="flex items-center bg-stone-950 border border-white/5 rounded-lg p-1">
+
+          <div className="flex items-center bg-stone-950/70 border border-white/5 rounded-lg p-1">
             {['daily', 'monthly'].map((tf) => (
-              <button key={tf} onClick={() => setBarTimeframe(tf)}
+              <button
+                key={tf}
+                onClick={() => setBarTimeframe(tf)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer capitalize ${
-                  barTimeframe === tf ? 'bg-stone-800 text-white border border-white/5' : 'text-stone-500 hover:text-stone-300'
-                }`}>
+                  barTimeframe === tf
+                    ? 'bg-stone-800 text-white border border-white/10'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
                 {tf}
               </button>
             ))}
           </div>
         </div>
-        <div className="h-70 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={activeBarData} margin={{ top: 10, right: 0, bottom: 0, left: 0 }} barGap={2} barSize={10}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ffffff04" vertical={false} />
-              <XAxis dataKey="date" stroke="#78716c" tick={{ fill: '#78716c', fontSize: 11 }} axisLine={false} tickLine={false} dy={10}
-                tickFormatter={(val) => barTimeframe === 'daily' ? val.split('-').slice(1).join('/') : val} />
-              <YAxis stroke="#78716c" tick={{ fill: '#78716c', fontSize: 11 }} axisLine={false} tickLine={false} dx={-10} tickFormatter={fmtK} />
-              <Tooltip content={<BarTooltip />} cursor={{ fill: '#ffffff03' }} />
-              <Bar dataKey="income" fill="#6366f1" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="expense" fill="#ec4899" radius={[4, 4, 0, 0]} />
+
+        <div className="h-[290px] w-full min-w-0">
+          <ResponsiveContainer width="100%" height={290} minWidth={0}>
+            <BarChart data={activeBarData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }} barGap={2}>
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
+              <XAxis
+                dataKey="date"
+                stroke="#57534e"
+                tick={{ fill: '#78716c', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+                minTickGap={28}
+                dy={8}
+                tickFormatter={(val) => (barTimeframe === 'daily' ? fmtShortDate(val) : fmtMonthLabel(val))}
+              />
+              <YAxis
+                stroke="#57534e"
+                tick={{ fill: '#78716c', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={fmtCompactINR}
+                width={56}
+              />
+              <Tooltip content={<BarTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+              <Bar dataKey="income" name="Income" fill="#10b981" fillOpacity={0.85} radius={[4, 4, 0, 0]} maxBarSize={18} />
+              <Bar dataKey="expense" name="Expense" fill="#6366f1" fillOpacity={0.85} radius={[4, 4, 0, 0]} maxBarSize={18} />
             </BarChart>
           </ResponsiveContainer>
         </div>
+
+        <div className="flex items-center gap-5 pt-4 mt-2 border-t border-white/5 text-xs text-stone-400">
+          <span className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/85" /> Income
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500/85" /> Expense
+          </span>
+        </div>
       </div>
-      {/* ... Bar Chart remains the same as your previous version */}
     </div>
   );
 }

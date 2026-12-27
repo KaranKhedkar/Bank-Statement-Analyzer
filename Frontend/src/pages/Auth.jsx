@@ -1,7 +1,7 @@
-// src/pages/Auth.jsx
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
+import Logo from "../components/ui/Logo";
 
 export default function Auth() {
   const [mode, setMode] = useState("login"); // "login" | "signup"
@@ -12,7 +12,8 @@ export default function Auth() {
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e) => {
+    if (e) e.preventDefault();
     setError("");
     if (mode === "signup" && password !== confirmPassword) {
       setError("Passwords do not match.");
@@ -37,34 +38,33 @@ export default function Auth() {
 
   return (
     <div className="min-h-screen bg-stone-950 font-sans text-stone-300 flex items-center justify-center px-6 relative overflow-hidden">
-      
-      {/* Grid background */}
-      <div className="absolute inset-0 z-0 bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)] bg-size[32px_32px] pointer-events-none" />
-      
-      {/* Glow */}
-      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-125 h-75 bg-indigo-500/8 blur-[80px] rounded-full pointer-events-none" />
+      <div className="absolute inset-0 z-0 bg-[linear-gradient(to_right,#ffffff04_1px,transparent_1px),linear-gradient(to_bottom,#ffffff04_1px,transparent_1px)] bg-[size:32px_32px] pointer-events-none" />
 
-      <div className="relative z-10 w-full max-w-md bg-stone-900/80 backdrop-blur-xl border border-white/8 rounded-2xl p-8 shadow-2xl">
-        
-        <h1 className="text-2xl font-bold text-white tracking-tight mb-1">
-          {mode === "login" ? "Welcome back" : "Create account"}
+      <div className="relative z-10 w-full max-w-md bg-stone-900/60 backdrop-blur-xl border border-white/5 rounded-2xl p-8">
+        <Link to="/" className="inline-block mb-6">
+          <Logo size={28} showText={true} />
+        </Link>
+
+        <h1 className="text-xl font-bold text-white tracking-tight">
+          {mode === "login" ? "Sign in" : "Create account"}
         </h1>
-        <p className="text-sm text-stone-500 mb-6">
+        <p className="text-xs text-stone-400 mt-1 mb-6">
           {mode === "login"
-            ? "Sign in to access your financial intelligence dashboard."
-            : "Start analyzing your bank statements with AI."}
+            ? "Access your FinSight analytics dashboard."
+            : "Start analyzing your bank statements."}
         </p>
 
         {/* Toggle */}
-        <div className="flex gap-1 bg-white/4 border border-white/7 rounded-xl p-1 mb-6">
+        <div className="flex gap-1 bg-stone-950/70 border border-white/5 rounded-lg p-1 mb-6">
           {["login", "signup"].map((m) => (
             <button
               key={m}
+              type="button"
               onClick={() => { setMode(m); setError(""); }}
-              className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all ${
+              className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                 mode === m
-                  ? "bg-indigo-500/15 text-indigo-300 border border-indigo-500/25"
-                  : "text-stone-500 hover:text-stone-300"
+                  ? "bg-stone-800 text-white border border-white/10"
+                  : "text-stone-400 hover:text-stone-200"
               }`}
             >
               {m === "login" ? "Sign In" : "Create Account"}
@@ -72,23 +72,23 @@ export default function Auth() {
           ))}
         </div>
 
-        {/* Fields */}
-        <div className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-stone-500 uppercase tracking-widest font-mono mb-1.5">
-              Email Address
+            <label className="block text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1.5">
+              Email
             </label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full bg-white/4 border border-white/9 rounded-xl px-4 py-2.5 text-sm text-stone-200 placeholder:text-stone-600 outline-none focus:border-indigo-500/50 focus:bg-indigo-500/5 transition-colors"
+              required
+              className="w-full bg-stone-950/70 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-stone-200 placeholder:text-stone-600 outline-none focus:border-indigo-500/50 transition-colors"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-stone-500 uppercase tracking-widest font-mono mb-1.5">
+            <label className="block text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1.5">
               Password
             </label>
             <input
@@ -96,13 +96,14 @@ export default function Auth() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full bg-white/4 border border-white/9 rounded-xl px-4 py-2.5 text-sm text-stone-200 placeholder:text-stone-600 outline-none focus:border-indigo-500/50 focus:bg-indigo-500/5 transition-colors"
+              required
+              className="w-full bg-stone-950/70 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-stone-200 placeholder:text-stone-600 outline-none focus:border-indigo-500/50 transition-colors"
             />
           </div>
 
           {mode === "signup" && (
             <div>
-              <label className="block text-xs font-semibold text-stone-500 uppercase tracking-widest font-mono mb-1.5">
+              <label className="block text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1.5">
                 Confirm Password
               </label>
               <input
@@ -110,33 +111,33 @@ export default function Auth() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-white/4 border border-white/9 rounded-xl px-4 py-2.5 text-sm text-stone-200 placeholder:text-stone-600 outline-none focus:border-indigo-500/50 focus:bg-indigo-500/5 transition-colors"
+                required
+                className="w-full bg-stone-950/70 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-stone-200 placeholder:text-stone-600 outline-none focus:border-indigo-500/50 transition-colors"
               />
             </div>
           )}
-        </div>
 
-        {/* Error */}
-        {error && (
-          <p className="mt-4 text-xs text-rose-400 font-mono bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
-            {error}
-          </p>
-        )}
+          {error && (
+            <p className="text-xs text-rose-400 font-mono bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
+              {error}
+            </p>
+          )}
 
-        {/* CTA */}
-        <button
-          onClick={handleSubmit}
-          disabled={loading}
-          className="w-full mt-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 border border-indigo-500/40 text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-        >
-          {loading ? "Processing..." : mode === "login" ? "Sign In" : "Create Account"}
-        </button>
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full mt-2 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-500/40 text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {loading ? "Processing..." : mode === "login" ? "Sign In" : "Create Account"}
+          </button>
+        </form>
 
-        <p className="text-center text-xs text-stone-600 mt-5">
+        <p className="text-center text-xs text-stone-500 mt-5">
           {mode === "login" ? "Don't have an account?" : "Already have an account?"}{" "}
           <button
+            type="button"
             onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }}
-            className="text-indigo-400 hover:text-indigo-300 transition-colors"
+            className="text-indigo-400 hover:text-indigo-300 transition-colors cursor-pointer"
           >
             {mode === "login" ? "Create one" : "Sign in"}
           </button>

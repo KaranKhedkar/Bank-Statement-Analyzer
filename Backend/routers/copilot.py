@@ -14,6 +14,7 @@ from agent.tools import (
     get_recurring_subscriptions
 )
 from models.forecast_model import predict_all_categories
+from services.supabase_helpers import fetch_all_rows
 
 load_dotenv()
 
@@ -65,14 +66,14 @@ async def chat_with_copilot(
 ):
     user_supabase, user_id = get_user_supabase(authorization)
 
-    # 1. Fetch user's transactions
-    tx_res = user_supabase.table("transactions")\
-        .select("id, date, description, raw_description, amount, type, category")\
-        .eq("user_id", user_id)\
-        .order("date", desc=True)\
-        .execute()
-    
-    transactions = tx_res.data or []
+    # 1. Fetch ALL user's transactions (paginated past PostgREST 1,000-row cap)
+    transactions = fetch_all_rows(
+        lambda: user_supabase.table("transactions")
+            .select("id, date, description, raw_description, amount, type, category")
+            .eq("user_id", user_id)
+            .order("date", desc=True)
+            .order("id", desc=True)
+    )
 
     # 2. Fetch anomalies
     anom_res = user_supabase.table("anomalies")\
@@ -106,12 +107,13 @@ async def run_what_if_scenario(
 ):
     user_supabase, user_id = get_user_supabase(authorization)
 
-    tx_res = user_supabase.table("transactions")\
-        .select("date, amount, type, category")\
-        .eq("user_id", user_id)\
-        .execute()
-    
-    transactions = tx_res.data or []
+    transactions = fetch_all_rows(
+        lambda: user_supabase.table("transactions")
+            .select("date, amount, type, category")
+            .eq("user_id", user_id)
+            .order("date", desc=False)
+            .order("id", desc=False)
+    )
     if not transactions:
         raise HTTPException(status_code=404, detail="No transactions found to simulate.")
 
@@ -168,12 +170,13 @@ async def run_natural_what_if_scenario(
         print(f"Error parsing what-if NLP: {e}")
         raise HTTPException(status_code=400, detail="Could not parse simulation parameters from query.")
 
-    tx_res = user_supabase.table("transactions")\
-        .select("date, amount, type, category")\
-        .eq("user_id", user_id)\
-        .execute()
-    
-    transactions = tx_res.data or []
+    transactions = fetch_all_rows(
+        lambda: user_supabase.table("transactions")
+            .select("date, amount, type, category")
+            .eq("user_id", user_id)
+            .order("date", desc=False)
+            .order("id", desc=False)
+    )
     if not transactions:
         raise HTTPException(status_code=404, detail="No transactions found to simulate.")
 
@@ -202,13 +205,13 @@ async def run_natural_what_if_scenario(
 async def get_proactive_insights(authorization: str = Header(None)):
     user_supabase, user_id = get_user_supabase(authorization)
 
-    tx_res = user_supabase.table("transactions")\
-        .select("id, date, description, amount, type, category")\
-        .eq("user_id", user_id)\
-        .order("date", desc=True)\
-        .execute()
-    
-    transactions = tx_res.data or []
+    transactions = fetch_all_rows(
+        lambda: user_supabase.table("transactions")
+            .select("id, date, description, amount, type, category")
+            .eq("user_id", user_id)
+            .order("date", desc=True)
+            .order("id", desc=True)
+    )
     if not transactions:
         return {"insights": []}
 
@@ -282,14 +285,15 @@ async def explain_anomaly_detail(
     anomaly = anom_res.data[0]
     tx = anomaly.get("transactions") or {}
 
-    # Fetch context transactions for the same category
-    all_tx_res = user_supabase.table("transactions")\
-        .select("amount, date, category")\
-        .eq("user_id", user_id)\
-        .eq("type", "debit")\
-        .execute()
-    
-    debits = all_tx_res.data or []
+    # Fetch ALL context transactions for the same category
+    debits = fetch_all_rows(
+        lambda: user_supabase.table("transactions")
+            .select("amount, date, category")
+            .eq("user_id", user_id)
+            .eq("type", "debit")
+            .order("date", desc=False)
+            .order("id", desc=False)
+    )
     cat_debits = [d for d in debits if d.get("category") == tx.get("category")]
 
     avg_all = sum([float(d.get("amount", 0)) for d in debits]) / len(debits) if debits else 0

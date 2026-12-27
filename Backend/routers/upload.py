@@ -209,6 +209,7 @@ from categorizer.rules import categorize_transactions
 from categorizer.semantic_categorizer import semantic_categorize_batch
 from categorizer.ai_categorizer import ai_categorize_batch
 from services.embeddings import generate_embeddings_batch
+from services.supabase_helpers import fetch_all_rows
 import os
 from dotenv import load_dotenv
 
@@ -367,14 +368,16 @@ async def get_transactions(
     # Ensure GET requests also bypass RLS using the secure client
     user_supabase, user_id = get_user_supabase(authorization)
 
-    result = user_supabase.table("transactions")\
-        .select("*")\
-        .eq("upload_id", upload_id)\
-        .eq("user_id", user_id)\
-        .order("date", desc=False)\
-        .execute()
+    tx_rows = fetch_all_rows(
+        lambda: user_supabase.table("transactions")
+            .select("*")
+            .eq("upload_id", upload_id)
+            .eq("user_id", user_id)
+            .order("date", desc=False)
+            .order("id", desc=False)
+    )
 
-    return {"transactions": result.data}
+    return {"transactions": tx_rows}
 
 
 @router.get("/uploads")
@@ -442,8 +445,14 @@ async def delete_transaction(
 
     # Keep parent upload's total_transactions count accurate
     if upload_id:
-        rem = user_supabase.table("transactions").select("id").eq("upload_id", upload_id).eq("user_id", user_id).execute()
-        new_count = len(rem.data or [])
+        rem_rows = fetch_all_rows(
+            lambda: user_supabase.table("transactions")
+                .select("id")
+                .eq("upload_id", upload_id)
+                .eq("user_id", user_id)
+                .order("id", desc=False)
+        )
+        new_count = len(rem_rows)
         user_supabase.table("uploads").update({"total_transactions": new_count}).eq("id", upload_id).eq("user_id", user_id).execute()
 
     return {"status": "deleted", "transaction_id": transaction_id, "upload_id": upload_id}

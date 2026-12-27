@@ -53,6 +53,8 @@ def normalize_columns(df):
             col_map[col] = 'debit'
         elif any(x in col_lower for x in ['credit', 'cr', 'deposit', 'credit amount']):
             col_map[col] = 'credit'
+        elif any(x in col_lower for x in ['balance', 'closing bal', 'running bal', 'available bal']):
+            col_map[col] = 'balance'
         elif col_lower in ['amount', 'transaction amount', 'net amount']:
             col_map[col] = 'amount'
     return df.rename(columns=col_map)
@@ -112,7 +114,9 @@ def parse_csv(contents, filename=""):
                 if not amount or amount <= 0:
                     continue
 
-                transactions.append({
+                bal_val = clean_amount(row.get('balance')) if 'balance' in df.columns else None
+
+                txn_row = {
                     "date": parsed_date,
                     "description": description,
                     "raw_description": description,
@@ -120,7 +124,10 @@ def parse_csv(contents, filename=""):
                     "type": txn_type,
                     "bank_name": bank_name,
                     "category": "Uncategorized"
-                })
+                }
+                if bal_val is not None:
+                    txn_row["balance"] = round(bal_val, 2)
+                transactions.append(txn_row)
 
             except Exception:
                 continue

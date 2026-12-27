@@ -1,48 +1,27 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
-import { Search } from 'lucide-react';
 
 export default function Header() {
   const location = useLocation();
-  
+
   const pageTitles = {
     '/dashboard/overview': 'Overview',
     '/dashboard/upload': 'Upload Data',
-    '/dashboard/transactions': 'Transactions Ledger',
-    '/dashboard/categories': 'Category Analytics',
+    '/dashboard/transactions': 'Transactions',
+    '/dashboard/categories': 'Categories',
     '/dashboard/forecast': 'Forecast',
     '/dashboard/anomalies': 'Anomalies',
     '/dashboard/copilot': 'AI Copilot',
-    '/dashboard/model-info': 'Model Info'
+    '/dashboard/model-info': 'Model Benchmarks',
   };
 
   const currentTitle = pageTitles[location.pathname] || 'Dashboard';
 
   return (
-    <header className="h-20 bg-stone-950/60 backdrop-blur-xl border-b border-white/5 flex items-center justify-between px-8 shrink-0 font-sans z-20 sticky top-0">
-      
-      {/* Left: Dynamic Page Title & Search */}
-      <div className="flex items-center gap-8 flex-1">
-        <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-          {currentTitle}
-        </h1>
-        
-        <div className="hidden lg:flex items-center justify-between bg-stone-900/50 border border-white/10 hover:border-white/20 focus-within:bg-stone-900 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500/50 hover:bg-stone-800/80 rounded-xl px-3 py-2 w-80 transition-all duration-300 shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)] group cursor-text">
-          <div className="flex items-center gap-2.5 w-full">
-            <Search size={16} className="text-stone-400 group-focus-within:text-indigo-400 transition-colors" />
-            <input 
-              type="text" 
-              placeholder="Search transactions..." 
-              className="bg-transparent border-none outline-none text-sm text-stone-200 w-full placeholder:text-stone-500 font-medium"
-            />
-          </div>
-          {/* Hides the ⌘ badge when user starts typing */}
-          <kbd className="hidden sm:inline-block px-2 py-1 text-[10px] font-bold text-stone-400 bg-stone-950 rounded-md border border-white/5 shadow-sm group-focus-within:opacity-0 transition-opacity duration-200">
-            ⌘
-          </kbd>
-        </div>
-      </div>
-
+    <header className="h-16 bg-stone-950/70 backdrop-blur-xl border-b border-white/5 flex items-center justify-between px-8 shrink-0 font-sans z-20 sticky top-0">
+      <h1 className="text-base font-semibold text-white tracking-tight truncate">
+        {currentTitle}
+      </h1>
     </header>
   );
 }

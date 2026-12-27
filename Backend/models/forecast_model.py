@@ -205,7 +205,7 @@ def forecast_weighted_avg(monthly_df: pd.DataFrame) -> list[dict]:
     std = float(np.std(amounts)) if n > 1 else wma * 0.20
 
     results = []
-    base = pd.Timestamp.today().normalize()
+    base = pd.to_datetime(monthly_df["month"]).max()
     for i in range(1, 7):
         month = (base + relativedelta(months=i)).replace(day=1)
         results.append({

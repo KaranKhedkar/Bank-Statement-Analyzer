@@ -346,6 +346,7 @@ import numpy as np
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import LabelEncoder
 from dotenv import load_dotenv
+from services.supabase_helpers import fetch_all_rows
 
 load_dotenv()
 
@@ -461,18 +462,24 @@ def run_isolation_forest(transactions: list) -> list:
 async def detect_anomalies(authorization: str = Header(None)):
     user_supabase, user_id = get_user_supabase(authorization)
 
-    res = user_supabase.table("transactions").select("id, date, amount, type, category, upload_id").eq("user_id", user_id).execute()
-    if not res.data:
+    tx_rows = fetch_all_rows(
+        lambda: user_supabase.table("transactions")
+            .select("id, date, amount, type, category, upload_id")
+            .eq("user_id", user_id)
+            .order("date", desc=False)
+            .order("id", desc=False)
+    )
+    if not tx_rows:
         raise HTTPException(status_code=404, detail="No transactions found")
 
-    anomalies_list = run_isolation_forest(res.data)
+    anomalies_list = run_isolation_forest(tx_rows)
     
     user_supabase.table("anomalies").delete().eq("user_id", user_id).execute()
 
     if not anomalies_list:
         return {"detected": 0, "message": "No anomalies found"}
 
-    upload_id = res.data[0]["upload_id"]
+    upload_id = tx_rows[0]["upload_id"]
     rows = [{**a, "user_id": user_id, "upload_id": upload_id} for a in anomalies_list]
     user_supabase.table("anomalies").insert(rows).execute()
 
